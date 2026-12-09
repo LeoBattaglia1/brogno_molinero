@@ -343,7 +343,7 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
   const [montoTrabajo, setMontoTrabajo] = useState("");
 
   // Checkbox de cargar pago (habilitado por defecto)
-  const [cargarPago, setCargarPago] = useState(true);
+  const [cargarPago, setCargarPago] = useState(false);
   const [pagosLista, setPagosLista] = useState(() => [
     crearPagoVacio(buscarIdEfectivo(TIPOS_PAGO_RESPALDO), hoyISO()),
   ]);
@@ -900,7 +900,7 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
     setFecha(fechaActual);
     setDescripcion("");
     setMontoTrabajo("");
-    setCargarPago(true);
+    setCargarPago(false);
     setPagosLista([crearPagoVacio(buscarIdEfectivo(tiposPago), fechaActual)]);
   };
 

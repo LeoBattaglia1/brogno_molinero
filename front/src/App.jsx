@@ -95,30 +95,16 @@ function formatearDiasTexto(dias) {
 
 function evaluarAlertaCheque(cheque) {
   const estado = String(cheque.estado || "pendiente").toLowerCase();
-  if (estado === "cobrado" || estado === "rechazado") {
+  if (estado !== "pendiente") {
     return null;
   }
 
   const rawFecha = cheque.fecha_cobro || cheque.fecha_vencimiento;
   const fechaCobro = parseFechaLocal(rawFecha);
-  const hoy = parseFechaLocal(hoyISO());
-  const msPorDia = 1000 * 60 * 60 * 24;
-
-  if (estado === "depositado") {
-    const diasEnBanco = fechaCobro
-      ? Math.max(0, Math.round((hoy - fechaCobro) / msPorDia))
-      : 0;
-    return {
-      etapa: "depositado",
-      mensaje:
-        diasEnBanco > 0
-          ? `Depositado hace ${diasEnBanco} ${diasEnBanco === 1 ? "día" : "días"} · Esperando acreditación`
-          : "Depositado · Esperando acreditación",
-    };
-  }
-
   if (!fechaCobro) return null;
 
+  const hoy = parseFechaLocal(hoyISO());
+  const msPorDia = 1000 * 60 * 60 * 24;
   const diasHastaCobro = Math.round((fechaCobro - hoy) / msPorDia);
 
   if (diasHastaCobro > 3) {
@@ -142,6 +128,29 @@ function evaluarAlertaCheque(cheque) {
   return {
     etapa: "listo_depositar",
     mensaje: `Habilitado desde el ${formatearFechaCorta(rawFecha)}`,
+  };
+}
+
+function estiloBotonNeumorphism({
+  bg = "#eef2f6",
+  color = "#1e293b",
+  shadowDark = "rgba(163, 177, 198, 0.75)",
+  shadowLight = "rgba(255, 255, 255, 0.9)",
+  disabled = false,
+} = {}) {
+  return {
+    padding: "7px 14px",
+    borderRadius: "12px",
+    border: "1px solid rgba(255, 255, 255, 0.65)",
+    background: bg,
+    color,
+    fontWeight: "700",
+    fontSize: "0.78rem",
+    cursor: disabled ? "not-allowed" : "pointer",
+    opacity: disabled ? 0.65 : 1,
+    boxShadow: `4px 4px 9px ${shadowDark}, -4px -4px 9px ${shadowLight}`,
+    transition: "transform 0.14s ease, box-shadow 0.14s ease",
+    whiteSpace: "nowrap",
   };
 }
 
@@ -239,6 +248,9 @@ export default function App() {
   const alertasCheques = useMemo(() => {
     const mapaCli = new Map(clientes.map((c) => [Number(c.id), c.nombre]));
     return cheques
+      .filter(
+        (ch) => String(ch.estado || "pendiente").toLowerCase() === "pendiente",
+      )
       .map((ch) => {
         const alerta = evaluarAlertaCheque(ch);
         if (!alerta) return null;
@@ -287,10 +299,7 @@ export default function App() {
           ? String(chequeObj.fecha_cobro).slice(0, 10)
           : null;
 
-      const fechaResolucionNueva =
-        nuevoEstado === "cobrado" || nuevoEstado === "rechazado"
-          ? hoyISO()
-          : null;
+      const fechaResolucionNueva = nuevoEstado === "cobrado" ? hoyISO() : null;
 
       try {
         await api.patch(`/cheques/${chequeObj.id}`, {
@@ -467,28 +476,30 @@ export default function App() {
         {seccionActiva === "inicio" && (
           <div
             style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
-              maxWidth: "480px",
+              columns: "2 340px",
+              columnGap: "16px",
+              maxWidth: "960px",
             }}
           >
             {primerTurno && (
               <div
                 style={{
+                  breakInside: "avoid",
+                  marginBottom: "16px",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: "16px",
-                  padding: "11px 16px",
-                  borderRadius: "9px",
-                  backgroundColor: "rgba(243, 232, 255, 0.97)",
-                  border: "1px solid #a855f7",
+                  gap: "14px",
+                  padding: "13px 16px",
+                  borderRadius: "14px",
+                  background: "linear-gradient(145deg, #f6edff, #ead7ff)",
+                  border: "1px solid rgba(255, 255, 255, 0.8)",
                   borderLeft: "5px solid #7e22ce",
                   color: "#3b0764",
                   fontSize: "0.84rem",
                   fontWeight: "600",
-                  boxShadow: "0 2px 8px rgba(15, 23, 42, 0.14)",
+                  boxShadow:
+                    "6px 6px 14px rgba(15, 23, 42, 0.16), -2px -2px 8px rgba(255, 255, 255, 0.55)",
                 }}
               >
                 <span>
@@ -499,17 +510,12 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSeccionActiva("turnos")}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    padding: 0,
-                    color: "#6b21a8",
-                    fontWeight: "800",
-                    fontSize: "0.84rem",
-                    textDecoration: "underline",
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
+                  style={estiloBotonNeumorphism({
+                    bg: "linear-gradient(145deg, #f3e8ff, #e4ccff)",
+                    color: "#581c87",
+                    shadowDark: "rgba(126, 34, 206, 0.25)",
+                    shadowLight: "rgba(255, 255, 255, 0.9)",
+                  })}
                 >
                   Ir a Turnos →
                 </button>
@@ -518,40 +524,31 @@ export default function App() {
 
             {alertasCheques.map((item) => {
               const etapa = item.alerta.etapa;
-              const esDepositado = etapa === "depositado";
               const esListo = etapa === "listo_depositar";
               const ocupado = procesandoChequeId === item.id;
 
-              const fondoCard = esDepositado
-                ? "rgba(241, 245, 249, 0.97)"
-                : esListo
-                  ? "rgba(220, 252, 231, 0.96)"
-                  : "rgba(254, 243, 199, 0.96)";
+              const fondoCard = esListo
+                ? "linear-gradient(145deg, #e7fded, #d3f7df)"
+                : "linear-gradient(145deg, #fff8dc, #fcedb5)";
 
-              const bordeCard = esDepositado
-                ? "#475569"
-                : esListo
-                  ? "#16a34a"
-                  : "#d97706";
-
-              const colorTexto = esDepositado
-                ? "#0f172a"
-                : esListo
-                  ? "#14532d"
-                  : "#78350f";
+              const bordeCard = esListo ? "#16a34a" : "#d97706";
+              const colorTexto = esListo ? "#14532d" : "#78350f";
 
               return (
                 <div
                   key={item.id}
                   style={{
-                    backgroundColor: fondoCard,
+                    breakInside: "avoid",
+                    marginBottom: "16px",
+                    background: fondoCard,
                     color: colorTexto,
-                    border: `1px solid ${bordeCard}`,
-                    borderLeft: `4px solid ${bordeCard}`,
-                    borderRadius: "8px",
-                    padding: "9px 13px",
-                    fontSize: "0.82rem",
-                    boxShadow: "0 2px 6px rgba(15, 23, 42, 0.1)",
+                    border: "1px solid rgba(255, 255, 255, 0.8)",
+                    borderLeft: `5px solid ${bordeCard}`,
+                    borderRadius: "14px",
+                    padding: "13px 16px",
+                    fontSize: "0.83rem",
+                    boxShadow:
+                      "6px 6px 14px rgba(15, 23, 42, 0.16), -2px -2px 8px rgba(255, 255, 255, 0.55)",
                   }}
                 >
                   <div
@@ -574,94 +571,58 @@ export default function App() {
 
                   <div
                     style={{
-                      fontSize: "0.78rem",
+                      fontSize: "0.79rem",
                       fontWeight: "600",
-                      marginTop: "3px",
+                      marginTop: "4px",
                     }}
                   >
                     {item.alerta.mensaje}
                   </div>
 
-                  {esListo && (
-                    <div style={{ marginTop: "8px" }}>
-                      <button
-                        type="button"
-                        disabled={ocupado}
-                        onClick={() =>
-                          handleCambiarEstadoCheque(item, "depositado")
-                        }
-                        style={{
-                          padding: "5px 12px",
-                          borderRadius: "6px",
-                          border: "none",
-                          backgroundColor: "#15803d",
-                          color: "#ffffff",
-                          fontWeight: "700",
-                          fontSize: "0.76rem",
-                          cursor: "pointer",
-                          opacity: ocupado ? 0.65 : 1,
-                        }}
-                      >
-                        {ocupado ? "Guardando..." : "Depositado"}
-                      </button>
-                    </div>
-                  )}
-
-                  {esDepositado && (
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "20px",
-                        marginTop: "9px",
-                        paddingTop: "6px",
-                        borderTop: "1px solid rgba(15, 23, 42, 0.1)",
-                      }}
-                    >
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "10px",
+                      marginTop: "11px",
+                    }}
+                  >
+                    {esListo && (
                       <button
                         type="button"
                         disabled={ocupado}
                         onClick={() =>
                           solicitarConfirmacionEstado(item, "cobrado")
                         }
-                        style={{
-                          padding: "5px 12px",
-                          borderRadius: "6px",
-                          border: "none",
-                          backgroundColor: "#166534",
-                          color: "#ffffff",
-                          fontWeight: "700",
-                          fontSize: "0.76rem",
-                          cursor: "pointer",
-                          opacity: ocupado ? 0.65 : 1,
-                        }}
+                        style={estiloBotonNeumorphism({
+                          bg: "linear-gradient(145deg, #dcfce7, #bbf7d0)",
+                          color: "#14532d",
+                          shadowDark: "rgba(22, 101, 52, 0.24)",
+                          shadowLight: "rgba(255, 255, 255, 0.92)",
+                          disabled: ocupado,
+                        })}
                       >
-                        {ocupado ? "..." : "Cobrado"}
+                        {ocupado ? "Guardando..." : "Depositar / Cobrar"}
                       </button>
+                    )}
 
-                      <button
-                        type="button"
-                        disabled={ocupado}
-                        onClick={() =>
-                          solicitarConfirmacionEstado(item, "rechazado")
-                        }
-                        style={{
-                          padding: "5px 12px",
-                          borderRadius: "6px",
-                          border: "none",
-                          backgroundColor: "#b91c1c",
-                          color: "#ffffff",
-                          fontWeight: "700",
-                          fontSize: "0.76rem",
-                          cursor: "pointer",
-                          opacity: ocupado ? 0.65 : 1,
-                        }}
-                      >
-                        {ocupado ? "..." : "Rechazado"}
-                      </button>
-                    </div>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => setSeccionActiva("pagos-cheques")}
+                      style={estiloBotonNeumorphism({
+                        bg: esListo
+                          ? "linear-gradient(145deg, #ecfdf3, #d1fae5)"
+                          : "linear-gradient(145deg, #fef9c3, #fde68a)",
+                        color: colorTexto,
+                        shadowDark: esListo
+                          ? "rgba(22, 101, 52, 0.2)"
+                          : "rgba(180, 83, 9, 0.22)",
+                        shadowLight: "rgba(255, 255, 255, 0.92)",
+                      })}
+                    >
+                      Ir a Cheques →
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -700,13 +661,13 @@ export default function App() {
         >
           <div
             style={{
-              backgroundColor: "#ffffff",
+              backgroundColor: "#eef2f6",
               color: "#0f172a",
-              borderRadius: "10px",
-              padding: "20px 22px",
-              maxWidth: "380px",
+              borderRadius: "16px",
+              padding: "22px 24px",
+              maxWidth: "390px",
               width: "100%",
-              boxShadow: "0 14px 30px rgba(15, 23, 42, 0.25)",
+              boxShadow: "0 18px 36px rgba(15, 23, 42, 0.32)",
               textAlign: "center",
             }}
           >
@@ -730,13 +691,7 @@ export default function App() {
             >
               Vas a marcar el cheque N°{" "}
               <strong>{confirmacionCheque.cheque.numero_cheque}</strong> (
-              {confirmacionCheque.cheque.banco}) como{" "}
-              <strong>
-                {confirmacionCheque.nuevoEstado === "cobrado"
-                  ? "COBRADO"
-                  : "RECHAZADO"}
-              </strong>
-              .
+              {confirmacionCheque.cheque.banco}) como <strong>COBRADO</strong>.
             </p>
             <div
               style={{
@@ -748,35 +703,21 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setConfirmacionCheque(null)}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: "7px",
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#f1f5f9",
+                style={estiloBotonNeumorphism({
+                  bg: "linear-gradient(145deg, #f8fafc, #e2e8f0)",
                   color: "#1e293b",
-                  fontWeight: "700",
-                  fontSize: "0.82rem",
-                  cursor: "pointer",
-                }}
+                })}
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmarCambioEstadoCheque}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: "7px",
-                  border: "none",
-                  backgroundColor:
-                    confirmacionCheque.nuevoEstado === "cobrado"
-                      ? "#166534"
-                      : "#b91c1c",
-                  color: "#ffffff",
-                  fontWeight: "700",
-                  fontSize: "0.82rem",
-                  cursor: "pointer",
-                }}
+                style={estiloBotonNeumorphism({
+                  bg: "linear-gradient(145deg, #dcfce7, #bbf7d0)",
+                  color: "#14532d",
+                  shadowDark: "rgba(22, 101, 52, 0.25)",
+                })}
               >
                 Sí, confirmar
               </button>

@@ -3,11 +3,11 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import api from "../api/api";
 
-const EMPRESA_FICTICIA = {
-  nombre: "Molinero Brogno",
+const EMPRESA_DATOS = {
+  nombre: "Alan Brogno",
   rubro: "Mantenimiento y reparación de molinos",
-  telefono: "(02268) 45-1234",
-  direccion: "Ruta 29 Km 14, Ayacucho, Bs. As.",
+  telefono: "2494 014541",
+  direccion: "Guemes 710",
 };
 
 function hoyISO() {
@@ -145,66 +145,68 @@ function parsearDictadoPresupuesto(transcript) {
   return { descripcion: texto, precio: null };
 }
 
-// Dibuja el logo vectorial de Molinero Brogno directamente en el PDF
-function dibujarLogoEnPdf(doc, x, y, size = 16) {
+function cargarImagenDataUrl(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || img.width || 200;
+        canvas.height = img.naturalHeight || img.height || 200;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        const esPng = src.toLowerCase().endsWith(".png");
+        resolve({
+          dataUrl: canvas.toDataURL(esPng ? "image/png" : "image/jpeg"),
+          format: esPng ? "PNG" : "JPEG",
+          width: canvas.width,
+          height: canvas.height,
+        });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+async function insertarLogoEnPdf(doc, x, y, boxSize = 16) {
+  const asset = await cargarImagenDataUrl("/logo.png");
+  if (asset?.dataUrl) {
+    const ratio = asset.width && asset.height ? asset.width / asset.height : 1;
+    let drawW = boxSize;
+    let drawH = boxSize;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (ratio > 1) {
+      drawH = boxSize / ratio;
+      offsetY = (boxSize - drawH) / 2;
+    } else if (ratio < 1) {
+      drawW = boxSize * ratio;
+      offsetX = (boxSize - drawW) / 2;
+    }
+
+    doc.addImage(
+      asset.dataUrl,
+      asset.format,
+      x + offsetX,
+      y + offsetY,
+      drawW,
+      drawH,
+    );
+    return;
+  }
+
+  // Respaldo si /logo.png no se encuentra
   doc.setFillColor(15, 23, 42);
-  doc.roundedRect(x, y, size, size, 2.5, 2.5, "F");
-
-  const cx = x + size / 2;
-  const cy = y + size * 0.42;
-
-  // Torre
-  doc.setDrawColor(56, 189, 248);
-  doc.setLineWidth(0.9);
-  doc.line(cx, y + size * 0.22, cx, y + size * 0.82);
-
-  // Aspas
-  doc.setFillColor(56, 189, 248);
-  doc.triangle(
-    cx,
-    cy - 1,
-    x + size * 0.78,
-    y + size * 0.22,
-    x + size * 0.72,
-    y + size * 0.4,
-    "F",
-  );
-  doc.triangle(
-    cx,
-    cy + 0.5,
-    x + size * 0.74,
-    y + size * 0.6,
-    x + size * 0.58,
-    y + size * 0.66,
-    "F",
-  );
-
-  doc.setFillColor(125, 211, 252);
-  doc.triangle(
-    cx,
-    cy - 1,
-    x + size * 0.22,
-    y + size * 0.22,
-    x + size * 0.28,
-    y + size * 0.4,
-    "F",
-  );
-  doc.triangle(
-    cx,
-    cy + 0.5,
-    x + size * 0.26,
-    y + size * 0.6,
-    x + size * 0.42,
-    y + size * 0.66,
-    "F",
-  );
-
-  // Centro y base
-  doc.setFillColor(255, 255, 255);
-  doc.circle(cx, cy, 1.1, "F");
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.8);
-  doc.line(x + size * 0.32, y + size * 0.82, x + size * 0.68, y + size * 0.82);
+  doc.roundedRect(x, y, boxSize, boxSize, 2.5, 2.5, "F");
 }
 
 const styles = {
@@ -621,7 +623,7 @@ export default function Presupuestos() {
     rec.start();
   };
 
-  const handleDescargarPdf = () => {
+  const handleDescargarPdf = async () => {
     setErrorAviso("");
 
     if (!clienteSeleccionado) {
@@ -653,19 +655,19 @@ export default function Presupuestos() {
     let cursorY = 14;
 
     // 1. Encabezado de empresa (solo en PDF)
-    dibujarLogoEnPdf(doc, marginX, cursorY, 16);
+    await insertarLogoEnPdf(doc, marginX, cursorY, 16);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(17);
     doc.setTextColor(15, 23, 42);
-    doc.text(EMPRESA_FICTICIA.nombre, marginX + 20, cursorY + 6);
+    doc.text(EMPRESA_DATOS.nombre, marginX + 20, cursorY + 6);
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(71, 85, 105);
-    doc.text(EMPRESA_FICTICIA.rubro, marginX + 20, cursorY + 11.2);
+    doc.text(EMPRESA_DATOS.rubro, marginX + 20, cursorY + 11.2);
     doc.text(
-      `Tel: ${EMPRESA_FICTICIA.telefono}  ·  ${EMPRESA_FICTICIA.direccion}`,
+      `Tel: ${EMPRESA_DATOS.telefono}  ·  ${EMPRESA_DATOS.direccion}`,
       marginX + 20,
       cursorY + 16,
     );

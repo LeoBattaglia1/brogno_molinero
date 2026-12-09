@@ -109,7 +109,6 @@ function normalizarEstadoCheque(estadoRaw) {
     .trim()
     .toLowerCase();
   if (est === "cobrado" || est === "cobrados") return "cobrado";
-  if (est === "rechazado" || est === "rechazados") return "rechazado";
   if (
     est === "depositado" ||
     est === "depositados" ||
@@ -379,96 +378,7 @@ export default function Estadistica() {
     return { items, total };
   }, [pagos, cheques, cumpleFiltro]);
 
-  // 2. Torta de estados de cheques: pendiente, cobrado, rechazado, depositado
-  const statsEstadosCheques = useMemo(() => {
-    const acum = {
-      pendiente: { valor: 0, cantidad: 0 },
-      cobrado: { valor: 0, cantidad: 0 },
-      rechazado: { valor: 0, cantidad: 0 },
-      depositado: { valor: 0, cantidad: 0 },
-    };
-
-    if (Array.isArray(cheques) && cheques.length > 0) {
-      for (const ch of cheques) {
-        const estado = normalizarEstadoCheque(ch.estado);
-        const fechaRef =
-          estado === "cobrado" || estado === "rechazado"
-            ? ch.fecha_resolucion || ch.fecha_vencimiento || ch.fecha
-            : ch.fecha_vencimiento || ch.fecha;
-        if (!cumpleFiltro(fechaRef)) continue;
-
-        const monto = Number(ch.monto || 0);
-        acum[estado].valor += Math.max(0, monto);
-        acum[estado].cantidad += 1;
-      }
-    } else {
-      for (const p of pagos) {
-        const ch = buscarChequeDePago(p, cheques);
-        const cat = clasificarTipoPago(p, ch);
-        if (cat !== "cheque") continue;
-        if (!cumpleFiltro(p.fecha)) continue;
-
-        const estado = normalizarEstadoCheque(p.estado_cheque || p.estado);
-        const monto = Number(p.monto || 0);
-        acum[estado].valor += Math.max(0, monto);
-        acum[estado].cantidad += 1;
-      }
-    }
-
-    const totalMonto =
-      acum.pendiente.valor +
-      acum.cobrado.valor +
-      acum.rechazado.valor +
-      acum.depositado.valor;
-
-    const totalCantidad =
-      acum.pendiente.cantidad +
-      acum.cobrado.cantidad +
-      acum.rechazado.cantidad +
-      acum.depositado.cantidad;
-
-    const items = [
-      {
-        key: "pendiente",
-        label: "Pendiente",
-        valor: acum.pendiente.valor,
-        cantidad: acum.pendiente.cantidad,
-        color: "#eab308",
-        bgSuave: "#fef9c3",
-      },
-      {
-        key: "cobrado",
-        label: "Cobrado",
-        valor: acum.cobrado.valor,
-        cantidad: acum.cobrado.cantidad,
-        color: "#16a34a",
-        bgSuave: "#dcfce7",
-      },
-      {
-        key: "rechazado",
-        label: "Rechazado",
-        valor: acum.rechazado.valor,
-        cantidad: acum.rechazado.cantidad,
-        color: "#dc2626",
-        bgSuave: "#fee2e2",
-      },
-      {
-        key: "depositado",
-        label: "Depositado",
-        valor: acum.depositado.valor,
-        cantidad: acum.depositado.cantidad,
-        color: "#2563eb",
-        bgSuave: "#dbeafe",
-      },
-    ].map((item) => ({
-      ...item,
-      porcentaje: totalMonto > 0 ? (item.valor / totalMonto) * 100 : 0,
-    }));
-
-    return { items, totalMonto, totalCantidad };
-  }, [cheques, pagos, cumpleFiltro]);
-
-  // 3. Facturación y Cobros (cobrado firme + extensión cheque pendiente)
+  // 2. Facturación y Cobros (cobrado firme + extensión cheque pendiente)
   const statsBalance = useMemo(() => {
     const totalFacturado = trabajos
       .filter((t) => cumpleFiltro(t.fecha))
@@ -489,7 +399,7 @@ export default function Estadistica() {
           ? normalizarEstadoCheque(ch.estado)
           : normalizarEstadoCheque(p.estado_cheque || p.estado);
         const fechaRef =
-          estadoCh === "cobrado" || estadoCh === "rechazado"
+          estadoCh === "cobrado"
             ? ch?.fecha_resolucion || ch?.fecha_cobro || p.fecha
             : ch?.fecha_vencimiento || p.fecha;
 
@@ -518,7 +428,7 @@ export default function Estadistica() {
     };
   }, [trabajos, pagos, cheques, cumpleFiltro]);
 
-  // 4. Evolución mensual (últimos 6 meses): Facturado vs Sueldos a empleados
+  // 3. Evolución mensual (últimos 6 meses): Facturado vs Sueldos a empleados
   const evolucionMensual = useMemo(() => {
     const ahora = new Date();
     const meses = [];
@@ -552,7 +462,7 @@ export default function Estadistica() {
     return meses;
   }, [trabajos, pagosEmpleados]);
 
-  // 5. Distribución por Campo / Molino (Top 5 campos con cliente entre paréntesis)
+  // 4. Distribución por Campo / Molino (Top 5 campos con cliente entre paréntesis)
   const topCampos = useMemo(() => {
     const mapa = new Map();
 
@@ -608,16 +518,6 @@ export default function Estadistica() {
         animProgress,
       ),
     [statsTiposPago, animProgress],
-  );
-
-  const segmentosEstadosCheques = useMemo(
-    () =>
-      calcularSegmentos(
-        statsEstadosCheques.items,
-        statsEstadosCheques.totalMonto,
-        animProgress,
-      ),
-    [statsEstadosCheques, animProgress],
   );
 
   const maxBarBalance = Math.max(
@@ -707,9 +607,8 @@ export default function Estadistica() {
         </div>
       </div>
 
-      {/* FILA 1: Torta de Tipos de Pago + Torta de Estados de Cheques */}
+      {/* FILA 1: Proporción por Tipo de Pago */}
       <div style={styles.grid2}>
-        {/* GRÁFICO 1: Torta de los 3 tipos de pago (cheques solo cobrados) */}
         <div style={styles.card}>
           <h3 style={styles.cardTitle}>Proporción por Tipo de Pago</h3>
           <p style={styles.cardSub}>
@@ -845,154 +744,11 @@ export default function Estadistica() {
             </div>
           )}
         </div>
-
-        {/* GRÁFICO 2: Torta de Estados de Cheques */}
-        <div style={styles.card}>
-          <h3 style={styles.cardTitle}>Estados de Cheques</h3>
-          <p style={styles.cardSub}>
-            Pendiente, Cobrado, Rechazado y Depositado (
-            {statsEstadosCheques.totalCantidad}{" "}
-            {statsEstadosCheques.totalCantidad === 1 ? "cheque" : "cheques"})
-          </p>
-
-          {statsEstadosCheques.totalMonto <= 0 ? (
-            <div
-              style={{
-                padding: "36px 16px",
-                textAlign: "center",
-                backgroundColor: "#f8fafc",
-                borderRadius: "10px",
-                color: "#64748b",
-                fontSize: "0.88rem",
-              }}
-            >
-              No hay cheques registrados en este período.
-            </div>
-          ) : (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-around",
-                gap: "18px",
-                flexWrap: "wrap",
-              }}
-            >
-              <svg width="190" height="190" viewBox="0 0 190 190">
-                <circle cx="95" cy="95" r="82" fill="#f1f5f9" />
-                {segmentosEstadosCheques.map((seg) => (
-                  <path
-                    key={seg.key}
-                    d={describirArcoTorta(95, 95, 82, seg.inicio, seg.fin)}
-                    fill={seg.color}
-                    stroke="#ffffff"
-                    strokeWidth="2.5"
-                  />
-                ))}
-                <circle cx="95" cy="95" r="44" fill="#ffffff" />
-                <text
-                  x="95"
-                  y="90"
-                  textAnchor="middle"
-                  fontSize="9.5"
-                  fontWeight="700"
-                  fill="#64748b"
-                >
-                  CHEQUES
-                </text>
-                <text
-                  x="95"
-                  y="107"
-                  textAnchor="middle"
-                  fontSize="11.5"
-                  fontWeight="900"
-                  fill="#0f172a"
-                >
-                  {formatearMoneda(
-                    statsEstadosCheques.totalMonto * animProgress,
-                  )}
-                </text>
-              </svg>
-
-              <div
-                style={{
-                  flex: "1 1 200px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "8px",
-                }}
-              >
-                {statsEstadosCheques.items.map((item) => (
-                  <div
-                    key={item.key}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "7px 11px",
-                      borderRadius: "9px",
-                      backgroundColor: "#f8fafc",
-                      border: "1px solid #e2e8f0",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: "11px",
-                          height: "11px",
-                          borderRadius: "4px",
-                          backgroundColor: item.color,
-                          display: "inline-block",
-                        }}
-                      />
-                      <div>
-                        <div
-                          style={{
-                            fontWeight: "800",
-                            fontSize: "0.84rem",
-                            color: "#0f172a",
-                          }}
-                        >
-                          {item.label}{" "}
-                          <span style={{ fontWeight: "600", color: "#64748b" }}>
-                            ({item.cantidad})
-                          </span>
-                        </div>
-                        <div style={{ fontSize: "0.76rem", color: "#475569" }}>
-                          {formatearMoneda(item.valor)}
-                        </div>
-                      </div>
-                    </div>
-
-                    <span
-                      style={{
-                        padding: "3px 8px",
-                        borderRadius: "999px",
-                        backgroundColor: item.bgSuave,
-                        color: "#0f172a",
-                        fontWeight: "900",
-                        fontSize: "0.78rem",
-                      }}
-                    >
-                      {(item.porcentaje * animProgress).toFixed(1)}%
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
       </div>
 
       {/* FILA 2: Facturación y Cobros + Actividad por Campo y Molinos */}
       <div style={styles.grid2}>
-        {/* GRÁFICO 3: Facturación y Cobros (escalonado con cheque pendiente) */}
+        {/* Facturación y Cobros (escalonado con cheque pendiente) */}
         <div style={styles.card}>
           <div
             style={{
@@ -1245,7 +1001,7 @@ export default function Estadistica() {
           </div>
         </div>
 
-        {/* GRÁFICO 4: Distribución por Campo / Molino */}
+        {/* Distribución por Campo / Molino */}
         <div style={styles.card}>
           <h3 style={styles.cardTitle}>Actividad por Campo y Molinos</h3>
           <p style={styles.cardSub}>

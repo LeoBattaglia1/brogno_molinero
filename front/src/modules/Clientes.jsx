@@ -133,7 +133,6 @@ function buscarChequeDePago(pago, listaCheques) {
     return null;
   }
 
-  // 1. Coincidencia exacta por pago_id (la más confiable, sin depender del nombre del tipo de pago)
   if (pago.id != null) {
     const porPagoId = listaCheques.find(
       (ch) => ch.pago_id != null && Number(ch.pago_id) === Number(pago.id),
@@ -141,7 +140,6 @@ function buscarChequeDePago(pago, listaCheques) {
     if (porPagoId) return porPagoId;
   }
 
-  // 2. Respaldo si el texto del tipo de pago menciona "cheque"
   const esChequePorTexto = String(pago.tipo_pago_nombre || pago.tipo_pago || "")
     .toLowerCase()
     .includes("cheque");
@@ -293,6 +291,23 @@ const styles = {
     fontWeight: "600",
     fontSize: "0.8rem",
     flexShrink: 0,
+    whiteSpace: "nowrap",
+    transition: "all 0.15s ease",
+  },
+  btnEditarCampoCompacto: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: "4px 7px",
+    borderRadius: "7px",
+    border: "1px solid #cbd5e1",
+    backgroundColor: "#f1f5f9",
+    color: "#334155",
+    cursor: "pointer",
+    fontWeight: "600",
+    fontSize: "0.74rem",
+    flexShrink: 0,
+    whiteSpace: "nowrap",
     transition: "all 0.15s ease",
   },
   btnVerMapaCampo: {
@@ -469,15 +484,41 @@ const styles = {
     cursor: "pointer",
     transition: "all 0.15s ease",
   }),
-  detalleTh: {
+  bloqueTrabajos: {
+    backgroundColor: "#f8fafc",
+    border: "1px solid #cbd5e1",
+    borderLeft: "4px solid #2563eb",
+    borderRadius: "10px",
+    padding: "12px 14px",
+    marginBottom: "20px",
+  },
+  bloquePagos: {
+    backgroundColor: "#fef2f2",
+    border: "1px solid #fecaca",
+    borderLeft: "4px solid #ef4444",
+    borderRadius: "10px",
+    padding: "12px 14px",
+  },
+  trabajosTh: {
     padding: "9px 10px",
-    backgroundColor: "#f1f5f9",
-    color: "#334155",
+    backgroundColor: "#dbeafe",
+    color: "#1e3a8a",
     fontSize: "0.78rem",
     fontWeight: "800",
     textTransform: "uppercase",
     letterSpacing: "0.03em",
-    borderBottom: "2px solid #cbd5e1",
+    borderBottom: "2px solid #93c5fd",
+    textAlign: "left",
+  },
+  pagosTh: {
+    padding: "9px 10px",
+    backgroundColor: "#fee2e2",
+    color: "#991b1b",
+    fontSize: "0.78rem",
+    fontWeight: "800",
+    textTransform: "uppercase",
+    letterSpacing: "0.03em",
+    borderBottom: "2px solid #fca5a5",
     textAlign: "left",
   },
   detalleTd: {
@@ -771,7 +812,7 @@ export default function Clientes() {
     setModalDetalleAbierto(true);
   };
 
-  // Deuda total histórica del cliente (excluyendo cheques rechazados de los pagos sumados)
+  // Deuda total histórica del cliente
   const deudaTotalCliente = useMemo(() => {
     if (!clienteSeleccionado) return 0;
     const clienteIdNum = Number(clienteSeleccionado.id);
@@ -782,17 +823,10 @@ export default function Clientes() {
 
     const totalPagosHistorico = pagos
       .filter((p) => Number(p.cliente_id) === clienteIdNum)
-      .reduce((acc, p) => {
-        const ch = buscarChequeDePago(p, cheques);
-        const estadoCh = ch
-          ? String(ch.estado || "pendiente").toLowerCase()
-          : null;
-        if (estadoCh === "rechazado") return acc;
-        return acc + Number(p.monto || 0);
-      }, 0);
+      .reduce((acc, p) => acc + Number(p.monto || 0), 0);
 
     return Number((totalTrabajosHistorico - totalPagosHistorico).toFixed(2));
-  }, [clienteSeleccionado, trabajos, pagos, cheques]);
+  }, [clienteSeleccionado, trabajos, pagos]);
 
   // Datos filtrados para tablas de trabajos y pagos
   const datosDetalle = useMemo(() => {
@@ -877,7 +911,7 @@ export default function Clientes() {
           : null;
 
         const fechaEfectiva = esCheque
-          ? estadoCheque === "cobrado" || estadoCheque === "rechazado"
+          ? estadoCheque === "cobrado"
             ? chequeAsociado?.fecha_resolucion ||
               chequeAsociado?.fecha_vencimiento ||
               p.fecha
@@ -920,24 +954,10 @@ export default function Clientes() {
           fontWeight: "700",
           backgroundColor: "transparent",
         };
-        let sumaAlTotal = true;
+        const sumaAlTotal = true;
 
         if (esCheque) {
-          if (estadoCheque === "rechazado") {
-            fechaMostrar =
-              chequeAsociado?.fecha_resolucion ||
-              chequeAsociado?.fecha_vencimiento ||
-              pg.fecha;
-            estiloMonto = {
-              color: "#dc2626",
-              fontWeight: "800",
-              backgroundColor: "#fef2f2",
-            };
-            sumaAlTotal = false;
-          } else if (
-            estadoCheque === "pendiente" ||
-            estadoCheque === "depositado"
-          ) {
+          if (estadoCheque === "pendiente" || estadoCheque === "depositado") {
             fechaMostrar = chequeAsociado?.fecha_vencimiento || pg.fecha;
             estiloFecha = {
               color: "#64748b",
@@ -948,7 +968,6 @@ export default function Clientes() {
               fontWeight: "700",
               backgroundColor: "#f8fafc",
             };
-            sumaAlTotal = true;
           } else if (estadoCheque === "cobrado") {
             fechaMostrar =
               chequeAsociado?.fecha_resolucion ||
@@ -959,7 +978,16 @@ export default function Clientes() {
               fontWeight: "700",
               backgroundColor: "transparent",
             };
-            sumaAlTotal = true;
+          } else if (estadoCheque === "endosado") {
+            fechaMostrar =
+              chequeAsociado?.fecha_endoso ||
+              chequeAsociado?.fecha_resolucion ||
+              pg.fecha;
+            estiloMonto = {
+              color: "#5b21b6",
+              fontWeight: "700",
+              backgroundColor: "#f5f3ff",
+            };
           }
         }
 
@@ -967,11 +995,40 @@ export default function Clientes() {
           ? `${tipoBase} (${estadoCheque})`
           : tipoBase;
 
+        const obsPrevia = String(pg.observacion || "").trim();
+        const obsEndosoCheque =
+          chequeAsociado?.observacion_endoso ||
+          (chequeAsociado?.endosado_a
+            ? `Endosado a: ${chequeAsociado.endosado_a}${
+                chequeAsociado?.fecha_endoso
+                  ? ` (${formatearFechaAR(chequeAsociado.fecha_endoso)})`
+                  : ""
+              }`
+            : "");
+
+        let observacionTexto = obsPrevia || "-";
+        let esEndosoDestacado = false;
+
+        if (esCheque && estadoCheque === "endosado") {
+          esEndosoDestacado = true;
+          if (obsEndosoCheque && !obsPrevia.includes(obsEndosoCheque)) {
+            observacionTexto = obsPrevia
+              ? `${obsEndosoCheque} · ${obsPrevia}`
+              : obsEndosoCheque;
+          } else if (obsPrevia) {
+            observacionTexto = obsPrevia;
+          } else {
+            observacionTexto = "Endosado (sin detalle)";
+          }
+        }
+
         return {
           ...pg,
           fechaMostrar,
           estiloFecha,
           tipoPagoTexto,
+          observacionTexto,
+          esEndosoDestacado,
           montoNum: Number(pg.monto || 0),
           estiloMonto,
           sumaAlTotal,
@@ -1778,7 +1835,7 @@ export default function Clientes() {
                       }}
                     >
                       <IconoLapiz size={14} />
-                      <span>Editar</span>
+                      <span>Editar/Agregar</span>
                     </button>
                   </div>
 
@@ -1870,44 +1927,44 @@ export default function Clientes() {
                             style={{
                               display: "flex",
                               justifyContent: "space-between",
-                              alignItems: "flex-start",
+                              alignItems: "center",
                               gap: "6px",
                             }}
                           >
-                            <div style={{ minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontSize: "0.7rem",
-                                  fontWeight: "700",
-                                  textTransform: "uppercase",
-                                  letterSpacing: "0.05em",
-                                  color: "#576553",
-                                }}
-                              >
-                                Campo
-                              </div>
-                              <div
-                                style={{
-                                  fontWeight: "800",
-                                  fontSize: "1rem",
-                                  color: "#1c281a",
-                                  marginTop: "1px",
-                                  wordBreak: "break-word",
-                                }}
-                              >
-                                {cmp.nombre}
-                              </div>
+                            <div
+                              style={{
+                                fontSize: "0.68rem",
+                                fontWeight: "700",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.05em",
+                                color: "#576553",
+                              }}
+                            >
+                              Campo
                             </div>
 
                             <button
                               type="button"
                               onClick={() => abrirModalEdicionCampo(cmp)}
-                              style={styles.btnEditarDiscreto}
-                              title="Editar campo y molinos"
+                              style={styles.btnEditarCampoCompacto}
+                              title="Editar campo o agregar molinos"
                             >
-                              <IconoLapiz size={12} />
-                              <span>Editar</span>
+                              <IconoLapiz size={11} />
+                              <span>Editar/Agregar</span>
                             </button>
+                          </div>
+
+                          <div
+                            style={{
+                              fontWeight: "800",
+                              fontSize: "0.96rem",
+                              lineHeight: 1.25,
+                              color: "#1c281a",
+                              marginTop: "5px",
+                              wordBreak: "break-word",
+                            }}
+                          >
+                            {cmp.nombre}
                           </div>
 
                           <div
@@ -2219,18 +2276,25 @@ export default function Clientes() {
               </div>
 
               {/* Tabla de Trabajos */}
-              <div style={{ marginBottom: "22px" }}>
+              <div style={styles.bloqueTrabajos}>
                 <h4
                   style={{
-                    margin: "0 0 8px",
+                    margin: "0 0 10px",
                     fontSize: "1rem",
                     fontWeight: "800",
-                    color: "#0f172a",
+                    color: "#1e3a8a",
                   }}
                 >
                   Trabajos ({datosDetalle.trabajosAgrupados.length})
                 </h4>
-                <div style={{ overflowX: "auto" }}>
+                <div
+                  style={{
+                    overflowX: "auto",
+                    backgroundColor: "#ffffff",
+                    borderRadius: "8px",
+                    border: "1px solid #bfdbfe",
+                  }}
+                >
                   <table
                     style={{
                       width: "100%",
@@ -2240,10 +2304,12 @@ export default function Clientes() {
                   >
                     <thead>
                       <tr>
-                        <th style={styles.detalleTh}>Fecha</th>
-                        <th style={styles.detalleTh}>Campo / Molinos</th>
-                        <th style={styles.detalleTh}>Descripción</th>
-                        <th style={{ ...styles.detalleTh, textAlign: "right" }}>
+                        <th style={styles.trabajosTh}>Fecha</th>
+                        <th style={styles.trabajosTh}>Campo / Molinos</th>
+                        <th style={styles.trabajosTh}>Descripción</th>
+                        <th
+                          style={{ ...styles.trabajosTh, textAlign: "right" }}
+                        >
                           Monto
                         </th>
                       </tr>
@@ -2301,12 +2367,13 @@ export default function Clientes() {
                       )}
                     </tbody>
                     <tfoot>
-                      <tr style={{ backgroundColor: "#f1f5f9" }}>
+                      <tr style={{ backgroundColor: "#eff6ff" }}>
                         <td
                           colSpan={3}
                           style={{
                             ...styles.detalleTd,
                             fontWeight: "800",
+                            color: "#1e3a8a",
                             borderBottom: "none",
                           }}
                         >
@@ -2317,7 +2384,7 @@ export default function Clientes() {
                             ...styles.detalleTd,
                             textAlign: "right",
                             fontWeight: "800",
-                            color: "#0f172a",
+                            color: "#1e3a8a",
                             borderBottom: "none",
                           }}
                         >
@@ -2330,18 +2397,25 @@ export default function Clientes() {
               </div>
 
               {/* Tabla de Pagos */}
-              <div>
+              <div style={styles.bloquePagos}>
                 <h4
                   style={{
-                    margin: "0 0 8px",
+                    margin: "0 0 10px",
                     fontSize: "1rem",
                     fontWeight: "800",
-                    color: "#0f172a",
+                    color: "#991b1b",
                   }}
                 >
                   Pagos ({datosDetalle.pagosFiltrados.length})
                 </h4>
-                <div style={{ overflowX: "auto" }}>
+                <div
+                  style={{
+                    overflowX: "auto",
+                    backgroundColor: "#ffffff",
+                    borderRadius: "8px",
+                    border: "1px solid #fecaca",
+                  }}
+                >
                   <table
                     style={{
                       width: "100%",
@@ -2351,10 +2425,10 @@ export default function Clientes() {
                   >
                     <thead>
                       <tr>
-                        <th style={styles.detalleTh}>Fecha</th>
-                        <th style={styles.detalleTh}>Tipo de Pago</th>
-                        <th style={styles.detalleTh}>Observación</th>
-                        <th style={{ ...styles.detalleTh, textAlign: "right" }}>
+                        <th style={styles.pagosTh}>Fecha</th>
+                        <th style={styles.pagosTh}>Tipo de Pago</th>
+                        <th style={styles.pagosTh}>Observación</th>
+                        <th style={{ ...styles.pagosTh, textAlign: "right" }}>
                           Monto
                         </th>
                       </tr>
@@ -2384,8 +2458,15 @@ export default function Clientes() {
                               {formatearFechaAR(pg.fechaMostrar)}
                             </td>
                             <td style={styles.detalleTd}>{pg.tipoPagoTexto}</td>
-                            <td style={styles.detalleTd}>
-                              {pg.observacion || "-"}
+                            <td
+                              style={{
+                                ...styles.detalleTd,
+                                ...(pg.esEndosoDestacado
+                                  ? { color: "#5b21b6", fontWeight: "700" }
+                                  : {}),
+                              }}
+                            >
+                              {pg.observacionTexto}
                             </td>
                             <td
                               style={{
@@ -2401,12 +2482,13 @@ export default function Clientes() {
                       )}
                     </tbody>
                     <tfoot>
-                      <tr style={{ backgroundColor: "#f1f5f9" }}>
+                      <tr style={{ backgroundColor: "#fee2e2" }}>
                         <td
                           colSpan={3}
                           style={{
                             ...styles.detalleTd,
                             fontWeight: "800",
+                            color: "#991b1b",
                             borderBottom: "none",
                           }}
                         >
@@ -2417,7 +2499,7 @@ export default function Clientes() {
                             ...styles.detalleTd,
                             textAlign: "right",
                             fontWeight: "800",
-                            color: "#15803d",
+                            color: "#991b1b",
                             borderBottom: "none",
                           }}
                         >
@@ -3056,31 +3138,11 @@ export default function Clientes() {
                 ✕
               </button>
 
-              <h3 style={{ margin: "0 0 6px", fontSize: "1.35rem" }}>
+              <h3 style={{ margin: "0 0 12px", fontSize: "1.35rem" }}>
                 {modoMapa === "ver"
                   ? `Recorrido marcado — ${rutaVisualizacion?.titulo || "Campo"}`
                   : "Calcular distancia por camino en el mapa"}
               </h3>
-              <p
-                style={{
-                  margin: "0 0 12px",
-                  fontSize: "0.92rem",
-                  color: "#475569",
-                }}
-              >
-                {modoMapa === "ver" ? (
-                  <>
-                    Origen: <strong>{PUNTO_REFERENCIA.etiqueta}</strong> ·
-                    Distancia: <strong>{rutaVisualizacion?.km} km</strong>
-                  </>
-                ) : (
-                  <>
-                    Hacé clic en el campo en el mapa para trazar el camino por
-                    calles, rutas y caminos rurales desde{" "}
-                    <strong>{PUNTO_REFERENCIA.etiqueta}</strong>.
-                  </>
-                )}
-              </p>
 
               <div
                 ref={mapContainerRef}

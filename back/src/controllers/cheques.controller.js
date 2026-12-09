@@ -1,5 +1,12 @@
 const { pool } = require("../config/db");
 
+const ESTADOS_CHEQUE_VALIDOS = new Set([
+  "pendiente",
+  "depositado",
+  "cobrado",
+  "endosado",
+]);
+
 function hoyISO() {
   const d = new Date();
   const y = d.getFullYear();
@@ -20,7 +27,7 @@ function resolverFechaResolucion(
   fechaExistente = null,
 ) {
   const est = String(estadoVal || "").toLowerCase();
-  if (est === "cobrado" || est === "rechazado") {
+  if (est === "cobrado") {
     return (
       normalizarFechaSql(fechaResolucionInput) ||
       normalizarFechaSql(fechaExistente) ||
@@ -35,7 +42,9 @@ async function index(req, res, next) {
     const clienteId = req.query.cliente_id
       ? Number(req.query.cliente_id)
       : null;
-    const estado = req.query.estado ? String(req.query.estado).trim() : null;
+    const estado = req.query.estado
+      ? String(req.query.estado).trim().toLowerCase()
+      : null;
 
     let sql = `
       SELECT ch.id, ch.pago_id, ch.cliente_id, cl.nombre AS cliente_nombre,
@@ -52,7 +61,7 @@ async function index(req, res, next) {
       params.push(clienteId);
     }
     if (estado) {
-      sql += " AND ch.estado = ?";
+      sql += " AND LOWER(ch.estado) = ?";
       params.push(estado);
     }
 
@@ -138,7 +147,14 @@ async function store(req, res, next) {
     }
 
     const estadoVal =
-      estado && String(estado).trim() ? String(estado).trim() : "pendiente";
+      estado && String(estado).trim()
+        ? String(estado).trim().toLowerCase()
+        : "pendiente";
+
+    if (!ESTADOS_CHEQUE_VALIDOS.has(estadoVal)) {
+      return res.status(400).json({ error: "Estado de cheque no válido" });
+    }
+
     const fechaResolucionVal = resolverFechaResolucion(
       estadoVal,
       fecha_resolucion,
@@ -221,8 +237,8 @@ async function update(req, res, next) {
         : normalizarFechaSql(actual.fecha_vencimiento);
     const estadoVal =
       req.body.estado !== undefined && String(req.body.estado).trim()
-        ? String(req.body.estado).trim()
-        : String(actual.estado || "pendiente");
+        ? String(req.body.estado).trim().toLowerCase()
+        : String(actual.estado || "pendiente").toLowerCase();
 
     if (!Number.isInteger(pagoIdNum) || pagoIdNum <= 0) {
       return res.status(400).json({ error: "El pago_id es obligatorio" });
@@ -244,6 +260,9 @@ async function update(req, res, next) {
       return res
         .status(400)
         .json({ error: "La fecha de vencimiento es obligatoria" });
+    }
+    if (!ESTADOS_CHEQUE_VALIDOS.has(estadoVal)) {
+      return res.status(400).json({ error: "Estado de cheque no válido" });
     }
 
     const fechaResolucionVal = resolverFechaResolucion(

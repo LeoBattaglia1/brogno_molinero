@@ -17,13 +17,6 @@ const ESTADOS_CHEQUE = [
     border: "#fcd34d",
   },
   {
-    key: "depositado",
-    label: "Depositado",
-    bg: "#dbeafe",
-    color: "#1e40af",
-    border: "#93c5fd",
-  },
-  {
     key: "cobrado",
     label: "Cobrado",
     bg: "#dcfce7",
@@ -31,11 +24,11 @@ const ESTADOS_CHEQUE = [
     border: "#86efac",
   },
   {
-    key: "rechazado",
-    label: "Rechazado",
-    bg: "#fee2e2",
-    color: "#991b1b",
-    border: "#fca5a5",
+    key: "endosado",
+    label: "Endosados",
+    bg: "#ede9fe",
+    color: "#5b21b6",
+    border: "#c4b5fd",
   },
 ];
 
@@ -115,50 +108,38 @@ function crearPagoVacio(tipoPagoPorDefecto = "1", fechaPorDefecto = hoyISO()) {
   };
 }
 
-function esPagoConChequeRechazado(pago, listaCheques, listaTiposPago = []) {
-  if (!pago || !Array.isArray(listaCheques) || listaCheques.length === 0) {
-    return false;
+function obtenerObservacionEndosoCheque(cheque, pagoAsociado) {
+  const obsPago = String(pagoAsociado?.observacion || "").trim();
+  const detalleCampo = cheque.observacion_endoso || cheque.endosado_a || "";
+  const fechaEndoso = cheque.fecha_endoso || cheque.fecha_resolucion;
+  const detalleArmado = detalleCampo
+    ? String(detalleCampo).startsWith("Endosado")
+      ? String(detalleCampo)
+      : `Endosado a: ${detalleCampo}${fechaEndoso ? ` (${formatearFechaCorta(fechaEndoso)})` : ""}`
+    : "";
+
+  if (obsPago && detalleArmado && !obsPago.includes(detalleArmado)) {
+    return `${detalleArmado} · ${obsPago}`;
   }
-
-  if (pago.id != null) {
-    const porPagoId = listaCheques.find(
-      (ch) => ch.pago_id != null && Number(ch.pago_id) === Number(pago.id),
-    );
-    if (porPagoId) {
-      return (
-        String(porPagoId.estado || "")
-          .trim()
-          .toLowerCase() === "rechazado"
-      );
-    }
-  }
-
-  const tipoObj = listaTiposPago.find(
-    (tp) => String(tp.id) === String(pago.tipo_pago_id),
-  );
-  const textoTipo = String(
-    pago.tipo_pago_nombre || pago.tipo_pago || tipoObj?.nombre || "",
-  ).toLowerCase();
-
-  const esCheque =
-    textoTipo.includes("cheque") || Number(pago.tipo_pago_id) === 3;
-
-  const montoPago = Number(pago.monto || 0);
-  if (!esCheque && montoPago <= 0) {
-    return false;
-  }
-
-  return listaCheques.some(
-    (ch) =>
-      Number(ch.cliente_id) === Number(pago.cliente_id) &&
-      Math.abs(Number(ch.monto || 0) - montoPago) < 0.01 &&
-      String(ch.estado || "")
-        .trim()
-        .toLowerCase() === "rechazado",
-  );
+  return obsPago || detalleArmado || "";
 }
 
-function obtenerInfoDiasCheque(cheque) {
+function obtenerInfoDiasCheque(cheque, pagoAsociado) {
+  const estado = String(cheque.estado || "pendiente").toLowerCase();
+  if (estado === "cobrado") {
+    return {
+      textoPrincipal: "Depositado / Cobrado",
+      urgencia: "ok",
+    };
+  }
+  if (estado === "endosado") {
+    const obsFinal = obtenerObservacionEndosoCheque(cheque, pagoAsociado);
+    return {
+      textoPrincipal: obsFinal ? `Observación: ${obsFinal}` : "Endosado",
+      urgencia: "endosado",
+    };
+  }
+
   const rawFecha = cheque.fecha_cobro || cheque.fecha_vencimiento;
   const fechaCobro = parseFechaLocal(rawFecha);
   if (!fechaCobro) {
@@ -174,20 +155,6 @@ function obtenerInfoDiasCheque(cheque) {
 
   const fechaVencimiento = new Date(fechaCobro.getTime() + 30 * msPorDia);
   const diasHastaVencimiento = Math.round((fechaVencimiento - hoy) / msPorDia);
-
-  const estado = String(cheque.estado || "pendiente").toLowerCase();
-  if (estado === "cobrado") {
-    return {
-      textoPrincipal: "Acreditado / Cobrado",
-      urgencia: "ok",
-    };
-  }
-  if (estado === "rechazado") {
-    return {
-      textoPrincipal: "Cheque rechazado",
-      urgencia: "danger",
-    };
-  }
 
   if (diasHastaCobro > 0) {
     return {
@@ -384,11 +351,23 @@ const styles = {
     fontSize: "0.86rem",
   },
   btnDepositar: (ocupado) => ({
-    padding: "5px 11px",
+    padding: "5px 10px",
     borderRadius: "7px",
     border: "none",
-    backgroundColor: "#1d4ed8",
+    backgroundColor: "#15803d",
     color: "#ffffff",
+    fontWeight: "800",
+    fontSize: "0.75rem",
+    cursor: ocupado ? "not-allowed" : "pointer",
+    opacity: ocupado ? 0.65 : 1,
+    whiteSpace: "nowrap",
+  }),
+  btnEndosar: (ocupado) => ({
+    padding: "5px 10px",
+    borderRadius: "7px",
+    border: "1px solid #c4b5fd",
+    backgroundColor: "#ede9fe",
+    color: "#5b21b6",
     fontWeight: "800",
     fontSize: "0.75rem",
     cursor: ocupado ? "not-allowed" : "pointer",
@@ -457,11 +436,14 @@ const styles = {
     width: "100%",
     textAlign: "left",
     backgroundColor: "#fffdf7",
-    border: activa ? "2px solid #0f172a" : "1px solid #cbd5e1",
+    borderTop: activa ? "2px solid #0f172a" : "1px solid #cbd5e1",
+    borderRight: activa ? "2px solid #0f172a" : "1px solid #cbd5e1",
+    borderBottom: activa ? "2px solid #0f172a" : "1px solid #cbd5e1",
     borderLeft: activa ? "6px solid #1d4ed8" : "6px solid #64748b",
     borderRadius: "10px",
     padding: "10px 13px",
     cursor: "pointer",
+    boxSizing: "border-box",
     transform: levantada
       ? "translateY(-6px) translateX(4px) scale(1.015)"
       : "translateY(0) translateX(0) scale(1)",
@@ -492,7 +474,9 @@ const styles = {
     borderRadius: "12px",
     backgroundColor: "#ffffff",
     color: "#0f172a",
-    border: `1px solid ${tipo === "error" ? "#fecaca" : "#bbf7d0"}`,
+    borderTop: `1px solid ${tipo === "error" ? "#fecaca" : "#bbf7d0"}`,
+    borderRight: `1px solid ${tipo === "error" ? "#fecaca" : "#bbf7d0"}`,
+    borderBottom: `1px solid ${tipo === "error" ? "#fecaca" : "#bbf7d0"}`,
     borderLeft: `6px solid ${tipo === "error" ? "#dc2626" : "#16a34a"}`,
     boxShadow: "0 14px 30px -6px rgba(15, 23, 42, 0.22)",
   }),
@@ -532,7 +516,12 @@ export default function PagosCheques({ onActualizado }) {
   const [filtroEstadoCheque, setFiltroEstadoCheque] = useState("pendiente");
   const [chequeSeleccionadoId, setChequeSeleccionadoId] = useState(null);
   const [chequeHoverId, setChequeHoverId] = useState(null);
-  const [depositandoChequeId, setDepositandoChequeId] = useState(null);
+  const [accionChequeId, setAccionChequeId] = useState(null);
+
+  const [modalEndosoCheque, setModalEndosoCheque] = useState(null);
+  const [endosoDestinatario, setEndosoDestinatario] = useState("");
+  const [endosoFecha, setEndosoFecha] = useState(() => hoyISO());
+  const [errorEndoso, setErrorEndoso] = useState("");
 
   const [toasts, setToasts] = useState([]);
 
@@ -653,36 +642,10 @@ export default function PagosCheques({ onActualizado }) {
     }
 
     const totalPagosPorCliente = new Map();
-    const idsPagosConocidos = new Set(
-      pagos.filter((p) => p.id != null).map((p) => Number(p.id)),
-    );
-
     for (const pg of pagos) {
-      if (esPagoConChequeRechazado(pg, cheques, tiposPago)) {
-        continue;
-      }
       const cid = Number(pg.cliente_id);
       const actual = totalPagosPorCliente.get(cid) || 0;
       totalPagosPorCliente.set(cid, actual + Number(pg.monto || 0));
-    }
-
-    const deudaExtraChequesHuerfanos = new Map();
-    for (const ch of cheques) {
-      if (
-        String(ch.estado || "")
-          .trim()
-          .toLowerCase() !== "rechazado"
-      ) {
-        continue;
-      }
-      const tienePagoVinculado =
-        ch.pago_id != null && idsPagosConocidos.has(Number(ch.pago_id));
-
-      if (!tienePagoVinculado) {
-        const cid = Number(ch.cliente_id);
-        const actual = deudaExtraChequesHuerfanos.get(cid) || 0;
-        deudaExtraChequesHuerfanos.set(cid, actual + Number(ch.monto || 0));
-      }
     }
 
     return clientes
@@ -690,21 +653,18 @@ export default function PagosCheques({ onActualizado }) {
         const cid = Number(cli.id);
         const totalTra = Math.round(totalTrabajosPorCliente.get(cid) || 0);
         const totalPag = Math.round(totalPagosPorCliente.get(cid) || 0);
-        const extraSinPago = Math.round(
-          deudaExtraChequesHuerfanos.get(cid) || 0,
-        );
-        const pendiente = totalTra - totalPag + extraSinPago;
+        const pendiente = totalTra - totalPag;
 
         return {
           ...cli,
-          totalTrabajos: totalTra + extraSinPago,
+          totalTrabajos: totalTra,
           totalPagado: totalPag,
           saldoPendiente: pendiente,
         };
       })
       .filter((c) => c.saldoPendiente > 0)
       .sort((a, b) => b.saldoPendiente - a.saldoPendiente);
-  }, [clientes, trabajos, pagos, cheques, tiposPago]);
+  }, [clientes, trabajos, pagos]);
 
   const clienteDeudorSeleccionado = useMemo(
     () =>
@@ -932,40 +892,38 @@ export default function PagosCheques({ onActualizado }) {
     });
   };
 
+  const actualizarEstadoChequeEnBackend = async (chequeObj, nuevoEstado) => {
+    const fechaVencLimpia = chequeObj.fecha_vencimiento
+      ? String(chequeObj.fecha_vencimiento).slice(0, 10)
+      : chequeObj.fecha_cobro
+        ? String(chequeObj.fecha_cobro).slice(0, 10)
+        : hoyISO();
+
+    await api.put(`/cheques/${chequeObj.id}`, {
+      pago_id: chequeObj.pago_id ?? null,
+      cliente_id: chequeObj.cliente_id,
+      numero_cheque: chequeObj.numero_cheque,
+      banco: chequeObj.banco,
+      monto: chequeObj.monto,
+      fecha_vencimiento: fechaVencLimpia,
+      fecha_resolucion: nuevoEstado === "cobrado" ? hoyISO() : null,
+      estado: nuevoEstado,
+    });
+  };
+
   const handleDepositarCheque = async (e, chequeObj) => {
     e.stopPropagation();
     if (!chequeObj?.id) return;
 
-    setDepositandoChequeId(chequeObj.id);
+    setAccionChequeId(chequeObj.id);
     try {
-      const fechaVencLimpia = chequeObj.fecha_vencimiento
-        ? String(chequeObj.fecha_vencimiento).slice(0, 10)
-        : chequeObj.fecha_cobro
-          ? String(chequeObj.fecha_cobro).slice(0, 10)
-          : hoyISO();
-
-      try {
-        await api.patch(`/cheques/${chequeObj.id}`, {
-          estado: "depositado",
-          fecha_resolucion: null,
-        });
-      } catch {
-        await api.put(`/cheques/${chequeObj.id}`, {
-          pago_id: chequeObj.pago_id ?? null,
-          cliente_id: chequeObj.cliente_id,
-          numero_cheque: chequeObj.numero_cheque,
-          banco: chequeObj.banco,
-          monto: chequeObj.monto,
-          fecha_vencimiento: fechaVencLimpia,
-          fecha_resolucion: null,
-          estado: "depositado",
-        });
-      }
+      const fechaHoy = hoyISO();
+      await actualizarEstadoChequeEnBackend(chequeObj, "cobrado");
 
       setCheques((prev) =>
         prev.map((c) =>
           Number(c.id) === Number(chequeObj.id)
-            ? { ...c, estado: "depositado", fecha_resolucion: null }
+            ? { ...c, estado: "cobrado", fecha_resolucion: fechaHoy }
             : c,
         ),
       );
@@ -974,8 +932,8 @@ export default function PagosCheques({ onActualizado }) {
       );
 
       mostrarAviso(
-        "Cheque depositado",
-        `Cheque N° ${chequeObj.numero_cheque} (${chequeObj.banco}) marcado como depositado.`,
+        "Cheque cobrado",
+        `Cheque N° ${chequeObj.numero_cheque} (${chequeObj.banco}) depositado y cobrado.`,
       );
 
       if (onActualizado) {
@@ -985,23 +943,132 @@ export default function PagosCheques({ onActualizado }) {
       console.error("Error depositando cheque:", err);
       const msg =
         err.response?.data?.error ||
-        "No se pudo marcar el cheque como depositado.";
+        "No se pudo marcar el cheque como cobrado.";
       mostrarAviso("Error al depositar", msg, "error");
     } finally {
-      setDepositandoChequeId(null);
+      setAccionChequeId(null);
+    }
+  };
+
+  const abrirModalEndoso = (e, chequeObj) => {
+    e.stopPropagation();
+    setErrorEndoso("");
+    setEndosoDestinatario(chequeObj.endosado_a || "");
+    setEndosoFecha(hoyISO());
+    setModalEndosoCheque(chequeObj);
+  };
+
+  const handleConfirmarEndoso = async (e) => {
+    e.preventDefault();
+    if (!modalEndosoCheque?.id) return;
+
+    const chequeObj = modalEndosoCheque;
+    const destinatarioLimpio = endosoDestinatario.trim();
+    const fechaLimpia = endosoFecha || hoyISO();
+
+    if (!destinatarioLimpio) {
+      setErrorEndoso(
+        "Indicá a quién o por qué concepto se entrega el cheque endosado.",
+      );
+      return;
+    }
+
+    setErrorEndoso("");
+    setAccionChequeId(chequeObj.id);
+    try {
+      await actualizarEstadoChequeEnBackend(chequeObj, "endosado");
+
+      const textoEndoso = `Endosado a: ${destinatarioLimpio} (${formatearFechaCorta(fechaLimpia)})`;
+
+      if (chequeObj.pago_id) {
+        const pagoRelacionado = pagos.find(
+          (p) => Number(p.id) === Number(chequeObj.pago_id),
+        );
+        if (pagoRelacionado) {
+          const obsAnterior = String(pagoRelacionado.observacion || "").trim();
+          const yaRegistrado = obsAnterior.includes(textoEndoso);
+          const nuevaObservacion = yaRegistrado
+            ? obsAnterior
+            : obsAnterior
+              ? `${textoEndoso} · ${obsAnterior}`
+              : textoEndoso;
+
+          await api.put(`/pagos/${pagoRelacionado.id}`, {
+            cliente_id: pagoRelacionado.cliente_id,
+            tipo_pago_id: pagoRelacionado.tipo_pago_id,
+            fecha: String(pagoRelacionado.fecha || "").slice(0, 10),
+            monto: pagoRelacionado.monto,
+            observacion: nuevaObservacion,
+          });
+
+          setPagos((prev) =>
+            prev.map((p) =>
+              Number(p.id) === Number(pagoRelacionado.id)
+                ? { ...p, observacion: nuevaObservacion }
+                : p,
+            ),
+          );
+        }
+      }
+
+      setCheques((prev) =>
+        prev.map((c) =>
+          Number(c.id) === Number(chequeObj.id)
+            ? {
+                ...c,
+                estado: "endosado",
+                endosado_a: destinatarioLimpio,
+                fecha_endoso: fechaLimpia,
+                observacion_endoso: textoEndoso,
+              }
+            : c,
+        ),
+      );
+
+      setModalEndosoCheque(null);
+      setChequeSeleccionadoId((prev) =>
+        Number(prev) === Number(chequeObj.id) ? null : prev,
+      );
+
+      mostrarAviso(
+        "Cheque endosado",
+        `Cheque N° ${chequeObj.numero_cheque} endosado a "${destinatarioLimpio}".`,
+      );
+
+      if (onActualizado) {
+        onActualizado();
+      }
+    } catch (err) {
+      console.error("Error endosando cheque:", err);
+      const msg =
+        err.response?.data?.error ||
+        "No se pudo marcar el cheque como endosado.";
+      setErrorEndoso(msg);
+      mostrarAviso("Error al endosar", msg, "error");
+    } finally {
+      setAccionChequeId(null);
     }
   };
 
   const chequesEnriquecidos = useMemo(() => {
     const mapaCli = new Map(clientes.map((c) => [Number(c.id), c.nombre]));
-    return cheques.map((ch) => ({
-      ...ch,
-      clienteNombre:
-        ch.cliente_nombre ||
-        mapaCli.get(Number(ch.cliente_id)) ||
-        `Cliente #${ch.cliente_id}`,
-    }));
-  }, [cheques, clientes]);
+    const mapaPagoPorId = new Map(pagos.map((p) => [Number(p.id), p]));
+
+    return cheques.map((ch) => {
+      const pagoAsociado =
+        ch.pago_id != null
+          ? mapaPagoPorId.get(Number(ch.pago_id)) || null
+          : null;
+      return {
+        ...ch,
+        pagoAsociado,
+        clienteNombre:
+          ch.cliente_nombre ||
+          mapaCli.get(Number(ch.cliente_id)) ||
+          `Cliente #${ch.cliente_id}`,
+      };
+    });
+  }, [cheques, clientes, pagos]);
 
   const chequesFiltrados = useMemo(
     () =>
@@ -1450,7 +1517,16 @@ export default function PagosCheques({ onActualizado }) {
                   style={{
                     padding: "5px 10px",
                     borderRadius: "999px",
-                    border: activa
+                    borderTop: activa
+                      ? `1.5px solid ${est.color}`
+                      : `1px solid ${est.border}`,
+                    borderRight: activa
+                      ? `1.5px solid ${est.color}`
+                      : `1px solid ${est.border}`,
+                    borderBottom: activa
+                      ? `1.5px solid ${est.color}`
+                      : `1px solid ${est.border}`,
+                    borderLeft: activa
                       ? `1.5px solid ${est.color}`
                       : `1px solid ${est.border}`,
                     backgroundColor: activa ? est.bg : "#ffffff",
@@ -1476,7 +1552,7 @@ export default function PagosCheques({ onActualizado }) {
                   fontSize: "0.88rem",
                 }}
               >
-                No hay cheques en este estado.
+                No hay cheques en esta pestaña.
               </div>
             ) : (
               <div
@@ -1494,22 +1570,31 @@ export default function PagosCheques({ onActualizado }) {
                   const levantada =
                     activa || Number(chequeHoverId) === Number(ch.id);
                   const st = estiloEstado(ch.estado);
-                  const diasInfo = obtenerInfoDiasCheque(ch);
+                  const diasInfo = obtenerInfoDiasCheque(ch, ch.pagoAsociado);
                   const esPendiente =
                     String(ch.estado || "pendiente").toLowerCase() ===
                     "pendiente";
-                  const ocupadoDeposito =
-                    Number(depositandoChequeId) === Number(ch.id);
+                  const ocupadoAccion =
+                    Number(accionChequeId) === Number(ch.id);
 
                   return (
-                    <button
+                    <div
                       key={ch.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() =>
                         setChequeSeleccionadoId((prev) =>
                           Number(prev) === Number(ch.id) ? null : ch.id,
                         )
                       }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setChequeSeleccionadoId((prev) =>
+                            Number(prev) === Number(ch.id) ? null : ch.id,
+                          );
+                        }
+                      }}
                       onMouseEnter={() => setChequeHoverId(ch.id)}
                       onMouseLeave={() => setChequeHoverId(null)}
                       style={styles.chequeFicha(activa, levantada)}
@@ -1543,7 +1628,10 @@ export default function PagosCheques({ onActualizado }) {
                             border: `1px solid ${st.border}`,
                           }}
                         >
-                          {st.label}
+                          {String(ch.estado || "pendiente").toLowerCase() ===
+                          "endosado"
+                            ? "Endosado"
+                            : st.label}
                         </span>
                       </div>
 
@@ -1581,6 +1669,7 @@ export default function PagosCheques({ onActualizado }) {
                           alignItems: "center",
                           gap: "8px",
                           marginTop: "6px",
+                          flexWrap: "wrap",
                         }}
                       >
                         <span
@@ -1592,24 +1681,37 @@ export default function PagosCheques({ onActualizado }) {
                                 ? "#b91c1c"
                                 : diasInfo.urgencia === "warn"
                                   ? "#b45309"
-                                  : "#1e40af",
+                                  : diasInfo.urgencia === "endosado"
+                                    ? "#5b21b6"
+                                    : "#1e40af",
                           }}
                         >
                           {diasInfo.textoPrincipal}
                         </span>
 
                         {esPendiente && (
-                          <button
-                            type="button"
-                            disabled={ocupadoDeposito}
-                            onClick={(e) => handleDepositarCheque(e, ch)}
-                            style={styles.btnDepositar(ocupadoDeposito)}
-                          >
-                            {ocupadoDeposito ? "Depositando..." : "Depositar"}
-                          </button>
+                          <div style={{ display: "flex", gap: "6px" }}>
+                            <button
+                              type="button"
+                              disabled={ocupadoAccion}
+                              onClick={(e) => handleDepositarCheque(e, ch)}
+                              style={styles.btnDepositar(ocupadoAccion)}
+                            >
+                              {ocupadoAccion ? "Procesando..." : "Depositar"}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={ocupadoAccion}
+                              onClick={(e) => abrirModalEndoso(e, ch)}
+                              style={styles.btnEndosar(ocupadoAccion)}
+                            >
+                              Endosar
+                            </button>
+                          </div>
                         )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1617,6 +1719,103 @@ export default function PagosCheques({ onActualizado }) {
           </div>
         </div>
       </div>
+
+      {/* Modal Endosar Cheque */}
+      {modalEndosoCheque &&
+        createPortal(
+          <div style={styles.modalOverlay}>
+            <div style={styles.modalCard}>
+              <button
+                type="button"
+                onClick={() => setModalEndosoCheque(null)}
+                style={styles.btnCloseX}
+              >
+                ✕
+              </button>
+
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  fontSize: "1.12rem",
+                  fontWeight: "800",
+                }}
+              >
+                Endosar Cheque N° {modalEndosoCheque.numero_cheque}
+              </h3>
+              <p
+                style={{
+                  margin: "0 0 12px",
+                  fontSize: "0.84rem",
+                  color: "#475569",
+                }}
+              >
+                {modalEndosoCheque.banco} ·{" "}
+                {formatearMoneda(modalEndosoCheque.monto)} · Origen:{" "}
+                {modalEndosoCheque.clienteNombre || "Cliente"}. No modifica el
+                saldo del cliente.
+              </p>
+
+              {errorEndoso && (
+                <div style={styles.alertaError}>{errorEndoso}</div>
+              )}
+
+              <form onSubmit={handleConfirmarEndoso}>
+                <div style={{ marginBottom: "10px" }}>
+                  <label style={styles.label}>
+                    Entregado a / Motivo del endoso *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ej: Proveedor repuestos / nombre o motivo..."
+                    value={endosoDestinatario}
+                    onChange={(e) => {
+                      setEndosoDestinatario(e.target.value);
+                      if (errorEndoso) setErrorEndoso("");
+                    }}
+                    style={styles.input}
+                  />
+                </div>
+
+                <div style={{ marginBottom: "16px", maxWidth: "200px" }}>
+                  <label style={styles.label}>Fecha de Endoso</label>
+                  <input
+                    type="date"
+                    value={endosoFecha}
+                    onChange={(e) => setEndosoFecha(e.target.value)}
+                    style={styles.input}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: "8px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setModalEndosoCheque(null)}
+                    style={styles.btnSecondary}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      Number(accionChequeId) === Number(modalEndosoCheque.id)
+                    }
+                    style={styles.btnSuccess}
+                  >
+                    Confirmar Endoso
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* Modal Confirmación antes de enviar POSTs de pago */}
       {confirmacionPago &&
