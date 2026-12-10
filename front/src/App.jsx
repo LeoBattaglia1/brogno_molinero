@@ -7,6 +7,7 @@ import Presupuestos from "./modules/Presupuestos";
 import PagosCheques from "./modules/PagosCheques";
 import Empleados from "./modules/Empleados";
 import Turnos from "./modules/Turnos";
+import Resumen from "./modules/Resumen";
 import Estadisticas from "./modules/Estadisticas";
 
 const SECCIONES = [
@@ -17,6 +18,7 @@ const SECCIONES = [
   { id: "pagos-cheques", label: "Pagos y Cheques" },
   { id: "empleados", label: "Empleados" },
   { id: "turnos", label: "Turnos" },
+  { id: "resumen", label: "Resumen" },
   { id: "estadisticas", label: "Estadísticas" },
 ];
 
@@ -27,6 +29,7 @@ const MODULOS = {
   "pagos-cheques": PagosCheques,
   empleados: Empleados,
   turnos: Turnos,
+  resumen: Resumen,
   estadisticas: Estadisticas,
 };
 

@@ -4,6 +4,8 @@ import api from "../api/api";
 
 const RUTAS_PAGOS_EMPLEADOS = ["/empleados_pagos", "/empleados-pagos"];
 
+const DIAS_SEMANA_CORTOS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
 async function consultarPagosConFallback() {
   let ultimoError = null;
   for (const ruta of RUTAS_PAGOS_EMPLEADOS) {
@@ -43,6 +45,13 @@ function parseFechaLocal(isoStr) {
   return new Date(y, m - 1, d);
 }
 
+function toISO(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function formatearFechaCorta(isoStr) {
   const dt = parseFechaLocal(isoStr);
   if (!dt) return "—";
@@ -50,6 +59,123 @@ function formatearFechaCorta(isoStr) {
   const m = String(dt.getMonth() + 1).padStart(2, "0");
   const y = dt.getFullYear();
   return `${d}/${m}/${y}`;
+}
+
+function obtenerClaveMesDate(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+function formatearNombreMes(yyyyMM) {
+  if (!yyyyMM || !/^\d{4}-\d{2}$/.test(yyyyMM)) return "Mes";
+  const [y, m] = yyyyMM.split("-").map(Number);
+  const dt = new Date(y, m - 1, 1);
+  const txt = dt.toLocaleDateString("es-AR", {
+    month: "long",
+    year: "numeric",
+  });
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
+}
+
+function obtenerSemanaLunDom(isoStr) {
+  const dt = parseFechaLocal(isoStr);
+  if (!dt) return null;
+  const diaSemana = dt.getDay();
+  const diffHastaLunes = diaSemana === 0 ? -6 : 1 - diaSemana;
+
+  const lunes = new Date(
+    dt.getFullYear(),
+    dt.getMonth(),
+    dt.getDate() + diffHastaLunes,
+  );
+  const domingo = new Date(
+    lunes.getFullYear(),
+    lunes.getMonth(),
+    lunes.getDate() + 6,
+  );
+
+  return {
+    clave: toISO(lunes),
+    lunesISO: toISO(lunes),
+    domingoISO: toISO(domingo),
+    mesInicial: obtenerClaveMesDate(lunes),
+  };
+}
+
+// Solo incluye semanas cuyo LUNES pertenece al mes mostrado (year, monthIndex)
+function construirSemanasDelMesInicial(year, monthIndex) {
+  const claveMesObjetivo = `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
+  const primerDiaMes = new Date(year, monthIndex, 1);
+  const ultimoDiaMes = new Date(year, monthIndex + 1, 0);
+
+  const diaSemInicio = primerDiaMes.getDay();
+  const diffInicio = diaSemInicio === 0 ? -6 : 1 - diaSemInicio;
+  const primerLunes = new Date(
+    year,
+    monthIndex,
+    primerDiaMes.getDate() + diffInicio,
+  );
+
+  const semanas = [];
+  const cursor = new Date(primerLunes);
+
+  while (cursor <= ultimoDiaMes) {
+    const mesDelLunes = obtenerClaveMesDate(cursor);
+    if (mesDelLunes === claveMesObjetivo) {
+      const lunesISO = toISO(cursor);
+      const domingo = new Date(
+        cursor.getFullYear(),
+        cursor.getMonth(),
+        cursor.getDate() + 6,
+      );
+      const dias = [];
+      for (let i = 0; i < 7; i++) {
+        const dObj = new Date(
+          cursor.getFullYear(),
+          cursor.getMonth(),
+          cursor.getDate() + i,
+        );
+        dias.push({
+          iso: toISO(dObj),
+          diaCorto: DIAS_SEMANA_CORTOS[i],
+          diaNumero: dObj.getDate(),
+          mesNumero: dObj.getMonth() + 1,
+          esMesActual:
+            dObj.getMonth() === monthIndex && dObj.getFullYear() === year,
+        });
+      }
+
+      semanas.push({
+        clave: lunesISO,
+        lunesISO,
+        domingoISO: toISO(domingo),
+        mesInicial: mesDelLunes,
+        dias,
+      });
+    }
+    cursor.setDate(cursor.getDate() + 7);
+  }
+
+  return semanas;
+}
+
+function resolverSueldoVigente(fechaRefISO, historial, sueldoActualFallback) {
+  if (!Array.isArray(historial) || historial.length === 0) {
+    return Number(sueldoActualFallback || 0);
+  }
+  const ref = parseFechaLocal(fechaRefISO)?.getTime() ?? Infinity;
+  let vigente = Number(
+    historial[0].sueldo_semanal || sueldoActualFallback || 0,
+  );
+
+  for (const item of historial) {
+    const desde = parseFechaLocal(item.vigente_desde)?.getTime();
+    if (desde !== null && desde <= ref) {
+      vigente = Number(item.sueldo_semanal || 0);
+    }
+  }
+  return vigente;
 }
 
 function formatearMoneda(valor) {
@@ -62,8 +188,17 @@ function formatearMoneda(valor) {
   });
 }
 
-function esActivo(valor) {
-  return valor === 1 || valor === true || String(valor) === "1";
+function obtenerEstadoNumerico(valor) {
+  const n = Number(valor);
+  if (n === 2) return 2;
+  if (n === 1 || valor === true) return 1;
+  return 0;
+}
+
+function obtenerSueldoSemanal(emp) {
+  const val = emp?.sueldo_semanal ?? emp?.sueldo ?? emp?.sueldoSemanal ?? 0;
+  const num = Number(val);
+  return Number.isNaN(num) ? 0 : num;
 }
 
 function obtenerIniciales(nombre = "") {
@@ -71,6 +206,12 @@ function obtenerIniciales(nombre = "") {
   if (partes.length === 0) return "EM";
   if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
   return `${partes[0][0]}${partes[partes.length - 1][0]}`.toUpperCase();
+}
+
+function etiquetaModalidadLista(estadoNum) {
+  if (estadoNum === 2) return "Sueldo semanal";
+  if (estadoNum === 1) return "Por trabajo / eventual";
+  return "Inactivo";
 }
 
 const PALETA_AVATAR = [
@@ -166,7 +307,7 @@ const styles = {
     fontWeight: "800",
     color: "#0f172a",
   },
-  credencialCard: (seleccionada, activa) => ({
+  credencialCard: (seleccionada, estadoNum) => ({
     width: "100%",
     textAlign: "left",
     display: "flex",
@@ -178,9 +319,9 @@ const styles = {
     border: seleccionada ? "2px solid #0f172a" : "1px solid #e2e8f0",
     borderLeft: seleccionada
       ? "6px solid #2563eb"
-      : `6px solid ${activa ? "#16a34a" : "#94a3b8"}`,
-    backgroundColor: seleccionada ? "#f8fafc" : activa ? "#ffffff" : "#f8fafc",
-    opacity: activa ? 1 : 0.78,
+      : `6px solid ${estadoNum === 2 ? "#7c3aed" : estadoNum === 1 ? "#16a34a" : "#94a3b8"}`,
+    backgroundColor: seleccionada ? "#f8fafc" : "#ffffff",
+    opacity: estadoNum === 0 ? 0.75 : 1,
     cursor: "pointer",
     transition:
       "transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease",
@@ -203,29 +344,55 @@ const styles = {
     flexShrink: 0,
     letterSpacing: "0.03em",
   }),
-  pillEstado: (activo) => ({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "5px",
-    padding: "3px 9px",
-    borderRadius: "999px",
-    fontSize: "0.73rem",
-    fontWeight: "800",
-    backgroundColor: activo ? "#dcfce7" : "#f1f5f9",
-    color: activo ? "#166534" : "#475569",
-    border: `1px solid ${activo ? "#86efac" : "#cbd5e1"}`,
-  }),
+  pillModalidad: (estadoNum) => {
+    if (estadoNum === 2) {
+      return {
+        display: "inline-flex",
+        alignItems: "center",
+        padding: "2px 8px",
+        borderRadius: "999px",
+        fontSize: "0.72rem",
+        fontWeight: "800",
+        backgroundColor: "#ede9fe",
+        color: "#5b21b6",
+        border: "1px solid #c4b5fd",
+      };
+    }
+    if (estadoNum === 1) {
+      return {
+        display: "inline-flex",
+        alignItems: "center",
+        padding: "2px 8px",
+        borderRadius: "999px",
+        fontSize: "0.72rem",
+        fontWeight: "800",
+        backgroundColor: "#dcfce7",
+        color: "#166534",
+        border: "1px solid #86efac",
+      };
+    }
+    return {
+      display: "inline-flex",
+      alignItems: "center",
+      padding: "2px 8px",
+      borderRadius: "999px",
+      fontSize: "0.72rem",
+      fontWeight: "800",
+      backgroundColor: "#f1f5f9",
+      color: "#475569",
+      border: "1px solid #cbd5e1",
+    };
+  },
   fichaHeader: {
     display: "flex",
     justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: "12px",
-    padding: "14px",
+    alignItems: "center",
+    gap: "10px",
+    padding: "12px 14px",
     borderRadius: "11px",
     backgroundColor: "#f8fafc",
     border: "1px solid #e2e8f0",
     marginBottom: "14px",
-    flexWrap: "wrap",
   },
   section: {
     border: "1px solid #e2e8f0",
@@ -279,13 +446,13 @@ const styles = {
     padding: "6px 10px",
     borderRadius: "8px",
     border: "1px solid #cbd5e1",
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#ffffff",
     color: "#334155",
     cursor: "pointer",
     fontWeight: "600",
     fontSize: "0.8rem",
     flexShrink: 0,
-    transition: "all 0.15s ease",
+    whiteSpace: "nowrap",
   },
   btnVerDetalle: {
     display: "inline-flex",
@@ -316,17 +483,17 @@ const styles = {
     boxShadow: "0 4px 12px rgba(46, 111, 64, 0.25)",
     whiteSpace: "nowrap",
   },
-  btnSecondary: {
-    padding: "9px 14px",
-    backgroundColor: "#64748b",
-    color: "#ffffff",
+  btnSecondary: (deshabilitado = false) => ({
+    padding: "8px 13px",
+    backgroundColor: deshabilitado ? "#cbd5e1" : "#475569",
+    color: deshabilitado ? "#64748b" : "#ffffff",
     border: "none",
     borderRadius: "8px",
-    cursor: "pointer",
+    cursor: deshabilitado ? "not-allowed" : "pointer",
     fontWeight: "700",
-    fontSize: "0.85rem",
+    fontSize: "0.82rem",
     whiteSpace: "nowrap",
-  },
+  }),
   alertaError: {
     backgroundColor: "#fef2f2",
     border: "1px solid #fca5a5",
@@ -353,11 +520,24 @@ const styles = {
   modalCard: {
     backgroundColor: "#ffffff",
     color: "#0f172a",
-    padding: "22px 26px",
+    padding: "24px 28px",
     borderRadius: "14px",
-    maxWidth: "500px",
+    maxWidth: "480px",
     width: "92vw",
-    maxHeight: "90vh",
+    maxHeight: "92vh",
+    overflowY: "auto",
+    boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.4)",
+    position: "relative",
+    boxSizing: "border-box",
+  },
+  modalDetalleGrande: {
+    backgroundColor: "#ffffff",
+    color: "#0f172a",
+    padding: "24px 28px",
+    borderRadius: "14px",
+    maxWidth: "1160px",
+    width: "96vw",
+    maxHeight: "92vh",
     overflowY: "auto",
     boxShadow: "0 24px 48px -12px rgba(0, 0, 0, 0.4)",
     position: "relative",
@@ -376,6 +556,43 @@ const styles = {
     fontWeight: "700",
     color: "#334155",
     cursor: "pointer",
+  },
+  calendarHeaderNav: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "12px",
+    gap: "10px",
+  },
+  calendarTable: {
+    width: "100%",
+    borderCollapse: "collapse",
+    tableLayout: "fixed",
+  },
+  calendarTh: {
+    backgroundColor: "#f1f5f9",
+    border: "1px solid #cbd5e1",
+    padding: "8px 6px",
+    textAlign: "center",
+    color: "#0f172a",
+    fontWeight: "700",
+    fontSize: "0.78rem",
+  },
+  calendarCell: {
+    border: "1px solid #cbd5e1",
+    height: "92px",
+    verticalAlign: "top",
+    padding: "6px",
+    backgroundColor: "#ffffff",
+    color: "#0f172a",
+  },
+  calendarCellToday: {
+    border: "2px solid #2563eb",
+    height: "92px",
+    verticalAlign: "top",
+    padding: "6px",
+    backgroundColor: "#eff6ff",
+    color: "#0f172a",
   },
   toastContainer: {
     position: "fixed",
@@ -420,6 +637,7 @@ const styles = {
 export default function Empleados({ onActualizado }) {
   const [empleados, setEmpleados] = useState([]);
   const [pagosEmpleados, setPagosEmpleados] = useState([]);
+  const [historialSueldos, setHistorialSueldos] = useState([]);
   const [empleadoSeleccionadoId, setEmpleadoSeleccionadoId] = useState(null);
   const [verEmpleadosActivos, setVerEmpleadosActivos] = useState(true);
 
@@ -427,6 +645,8 @@ export default function Empleados({ onActualizado }) {
   const [modalNuevoEmpleado, setModalNuevoEmpleado] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState("");
   const [nuevoTelefono, setNuevoTelefono] = useState("");
+  const [tipoSueldoNuevo, setTipoSueldoNuevo] = useState("eventual");
+  const [nuevoSueldoSemanal, setNuevoSueldoSemanal] = useState("");
   const [errorNuevoEmpleado, setErrorNuevoEmpleado] = useState("");
   const [creandoEmpleado, setCreandoEmpleado] = useState(false);
 
@@ -435,13 +655,16 @@ export default function Empleados({ onActualizado }) {
   const [editNombre, setEditNombre] = useState("");
   const [editTelefono, setEditTelefono] = useState("");
   const [editActivo, setEditActivo] = useState("1");
+  const [editSueldoSemanal, setEditSueldoSemanal] = useState("");
+  const [editVigenteDesde, setEditVigenteDesde] = useState(() => hoyISO());
   const [errorEditarEmpleado, setErrorEditarEmpleado] = useState("");
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
 
-  // Modal ver detalle del empleado
+  // Modal ver detalle + mes del calendario
   const [modalDetalleEmpleado, setModalDetalleEmpleado] = useState(false);
+  const [fechaCalendario, setFechaCalendario] = useState(() => new Date());
 
-  // Formulario nuevo pago a empleado
+  // Formulario nuevo pago
   const [fechaPago, setFechaPago] = useState(() => hoyISO());
   const [montoPago, setMontoPago] = useState("");
   const [observacionPago, setObservacionPago] = useState("");
@@ -482,38 +705,42 @@ export default function Empleados({ onActualizado }) {
   }, [mostrarAviso]);
 
   useEffect(() => {
+    cargarDatos();
+  }, [cargarDatos]);
+
+  useEffect(() => {
+    if (!modalDetalleEmpleado || !empleadoSeleccionadoId) {
+      return;
+    }
     let cancelado = false;
 
-    async function inicializar() {
+    async function cargarHistorial() {
       try {
-        const [resEmp, resPag] = await Promise.all([
-          api.get("/empleados"),
-          consultarPagosConFallback(),
-        ]);
+        const res = await api.get(`/empleados/${empleadoSeleccionadoId}`);
         if (cancelado) return;
-
-        const listaEmp = Array.isArray(resEmp?.data) ? resEmp.data : [];
-        const listaPag = Array.isArray(resPag?.data) ? resPag.data : [];
-
-        setEmpleados(listaEmp);
-        setPagosEmpleados(listaPag);
-      } catch (err) {
-        if (cancelado) return;
-        console.error("Error cargando Empleados:", err);
-        mostrarAviso(
-          "Error de conexión",
-          "No se pudieron cargar los empleados y sus pagos.",
-          "error",
-        );
+        const hist = Array.isArray(res?.data?.historial_sueldos)
+          ? res.data.historial_sueldos
+          : [];
+        setHistorialSueldos(hist);
+      } catch {
+        try {
+          const resAlt = await api.get(
+            `/empleados/${empleadoSeleccionadoId}/sueldos`,
+          );
+          if (!cancelado) {
+            setHistorialSueldos(Array.isArray(resAlt?.data) ? resAlt.data : []);
+          }
+        } catch {
+          if (!cancelado) setHistorialSueldos([]);
+        }
       }
     }
 
-    inicializar();
-
+    cargarHistorial();
     return () => {
       cancelado = true;
     };
-  }, [mostrarAviso]);
+  }, [modalDetalleEmpleado, empleadoSeleccionadoId]);
 
   const pagosPorEmpleado = useMemo(() => {
     const mapa = new Map();
@@ -543,10 +770,15 @@ export default function Empleados({ onActualizado }) {
         (acc, p) => acc + Number(p.monto || 0),
         0,
       );
+      const estadoNum = obtenerEstadoNumerico(emp.activo);
+      const sueldoSemanal = obtenerSueldoSemanal(emp);
+
       return {
         ...emp,
         _idx: idx,
-        activoBool: esActivo(emp.activo),
+        estadoNum,
+        sueldoSemanal,
+        activoBool: estadoNum === 1 || estadoNum === 2,
         pagos: pagosEmp,
         totalPagado,
       };
@@ -555,7 +787,7 @@ export default function Empleados({ onActualizado }) {
 
   const empleadosVisibles = useMemo(() => {
     if (!verEmpleadosActivos) return empleadosEnriquecidos;
-    return empleadosEnriquecidos.filter((e) => e.activoBool);
+    return empleadosEnriquecidos.filter((e) => e.estadoNum !== 0);
   }, [empleadosEnriquecidos, verEmpleadosActivos]);
 
   const empleadoSeleccionado = useMemo(
@@ -565,6 +797,120 @@ export default function Empleados({ onActualizado }) {
       ) || null,
     [empleadosEnriquecidos, empleadoSeleccionadoId],
   );
+
+  const mesInicioEmpleado = useMemo(() => {
+    if (!empleadoSeleccionado) return null;
+
+    const candidatos = [];
+    if (empleadoSeleccionado.creado_en) {
+      const dtAlta = parseFechaLocal(empleadoSeleccionado.creado_en);
+      if (dtAlta) candidatos.push(dtAlta);
+    }
+    for (const h of historialSueldos) {
+      const dtVig = parseFechaLocal(h.vigente_desde);
+      if (dtVig) candidatos.push(dtVig);
+    }
+    for (const p of empleadoSeleccionado.pagos) {
+      const dtPago = parseFechaLocal(p.fecha);
+      if (dtPago) candidatos.push(dtPago);
+    }
+
+    if (candidatos.length === 0) {
+      const ahora = new Date();
+      return { year: ahora.getFullYear(), monthIndex: ahora.getMonth() };
+    }
+
+    candidatos.sort((a, b) => a.getTime() - b.getTime());
+    const masAntigua = candidatos[0];
+    return {
+      year: masAntigua.getFullYear(),
+      monthIndex: masAntigua.getMonth(),
+    };
+  }, [empleadoSeleccionado, historialSueldos]);
+
+  const puedeIrMesAnterior = useMemo(() => {
+    if (!mesInicioEmpleado) return false;
+    const anioActual = fechaCalendario.getFullYear();
+    const mesActual = fechaCalendario.getMonth();
+    if (anioActual > mesInicioEmpleado.year) return true;
+    if (anioActual === mesInicioEmpleado.year) {
+      return mesActual > mesInicioEmpleado.monthIndex;
+    }
+    return false;
+  }, [fechaCalendario, mesInicioEmpleado]);
+
+  // Calendario con semanas cuyo lunes pertenece al mes mostrado + monto y observación por día
+  const datosCalendario = useMemo(() => {
+    if (!empleadoSeleccionado) {
+      return { semanas: [], resumenMesVisible: null };
+    }
+
+    const anio = fechaCalendario.getFullYear();
+    const mesIdx = fechaCalendario.getMonth();
+    const claveMesVisible = `${anio}-${String(mesIdx + 1).padStart(2, "0")}`;
+    const esSueldoFijo = empleadoSeleccionado.estadoNum === 2;
+
+    const pagosPorDia = new Map();
+    let totalCobradoMesVisible = 0;
+
+    for (const pg of empleadoSeleccionado.pagos) {
+      const f = String(pg.fecha || "").slice(0, 10);
+      const monto = Number(pg.monto || 0);
+      if (!f) continue;
+
+      const entry = pagosPorDia.get(f) || { monto: 0, obsList: [] };
+      entry.monto += monto;
+      if (pg.observacion && String(pg.observacion).trim()) {
+        entry.obsList.push(String(pg.observacion).trim());
+      }
+      pagosPorDia.set(f, entry);
+
+      const semPago = obtenerSemanaLunDom(f);
+      if (semPago && semPago.mesInicial === claveMesVisible) {
+        totalCobradoMesVisible += monto;
+      }
+    }
+
+    const sueldoActual = empleadoSeleccionado.sueldoSemanal;
+    const semanasRaw = construirSemanasDelMesInicial(anio, mesIdx);
+
+    const semanas = semanasRaw.map((sem) => {
+      const sueldoSemana = esSueldoFijo
+        ? resolverSueldoVigente(sem.domingoISO, historialSueldos, sueldoActual)
+        : 0;
+      const diasConMonto = sem.dias.map((d) => {
+        const infoDia = pagosPorDia.get(d.iso);
+        return {
+          ...d,
+          montoDia: infoDia ? infoDia.monto : 0,
+          observacionDia: infoDia ? infoDia.obsList.join(" · ") : "",
+        };
+      });
+      const totalSemana = diasConMonto.reduce((acc, d) => acc + d.montoDia, 0);
+
+      return {
+        ...sem,
+        sueldoSemana,
+        dias: diasConMonto,
+        totalSemana,
+      };
+    });
+
+    const totalCorrespondienteMesVisible = esSueldoFijo
+      ? semanas.reduce((acc, s) => acc + s.sueldoSemana, 0)
+      : 0;
+
+    return {
+      semanas,
+      resumenMesVisible: {
+        claveMes: claveMesVisible,
+        nombreMes: formatearNombreMes(claveMesVisible),
+        cantidadSemanas: semanas.length,
+        totalCorrespondiente: totalCorrespondienteMesVisible,
+        totalCobrado: totalCobradoMesVisible,
+      },
+    };
+  }, [empleadoSeleccionado, fechaCalendario, historialSueldos]);
 
   const handleSeleccionarEmpleado = (empId) => {
     setEmpleadoSeleccionadoId(Number(empId));
@@ -605,15 +951,28 @@ export default function Empleados({ onActualizado }) {
 
     const nombreTrim = nuevoNombre.trim();
     const telTrim = nuevoTelefono.trim();
+    const esSemanal = tipoSueldoNuevo === "semanal";
+    const sueldoNum = Number(nuevoSueldoSemanal);
 
     if (!nombreTrim) {
       setErrorNuevoEmpleado("Ingresá el nombre del empleado.");
       return;
     }
 
+    if (esSemanal) {
+      if (
+        nuevoSueldoSemanal === "" ||
+        Number.isNaN(sueldoNum) ||
+        sueldoNum <= 0
+      ) {
+        setErrorNuevoEmpleado("Ingresá un sueldo semanal válido mayor a 0.");
+        return;
+      }
+    }
+
     const duplicado = buscarEmpleadoDuplicado(nombreTrim, telTrim);
     if (duplicado) {
-      const msg = `Ya existe un empleado registrado con ese dato (${duplicado.nombre}). No se puede crear un empleado duplicado.`;
+      const msg = `Ya existe un empleado con ese dato (${duplicado.nombre}).`;
       setErrorNuevoEmpleado(msg);
       mostrarAviso("Empleado ya existe", msg, "error");
       return;
@@ -621,10 +980,13 @@ export default function Empleados({ onActualizado }) {
 
     setCreandoEmpleado(true);
     try {
+      const activoCrear = esSemanal ? 2 : 1;
       const res = await api.post("/empleados", {
         nombre: nombreTrim,
         telefono: telTrim || null,
-        activo: 1,
+        activo: activoCrear,
+        sueldo_semanal: esSemanal ? sueldoNum : null,
+        vigente_desde: esSemanal ? hoyISO() : null,
       });
 
       await cargarDatos();
@@ -634,8 +996,10 @@ export default function Empleados({ onActualizado }) {
 
       setNuevoNombre("");
       setNuevoTelefono("");
+      setTipoSueldoNuevo("eventual");
+      setNuevoSueldoSemanal("");
       setModalNuevoEmpleado(false);
-      mostrarAviso("Empleado creado", `${nombreTrim} se agregó como activo.`);
+      mostrarAviso("Empleado creado", `${nombreTrim} se agregó correctamente.`);
 
       if (onActualizado) onActualizado();
     } catch (err) {
@@ -653,7 +1017,14 @@ export default function Empleados({ onActualizado }) {
     setEmpleadoEditando(empObj);
     setEditNombre(empObj.nombre || "");
     setEditTelefono(empObj.telefono || "");
-    setEditActivo(esActivo(empObj.activo) ? "1" : "0");
+    const estadoActual = obtenerEstadoNumerico(empObj.activo);
+    setEditActivo(String(estadoActual));
+    setEditSueldoSemanal(
+      obtenerSueldoSemanal(empObj) > 0
+        ? String(obtenerSueldoSemanal(empObj))
+        : "",
+    );
+    setEditVigenteDesde(hoyISO());
   };
 
   const handleGuardarEdicionEmpleado = async (e) => {
@@ -663,11 +1034,23 @@ export default function Empleados({ onActualizado }) {
 
     const nombreTrim = editNombre.trim();
     const telTrim = editTelefono.trim();
-    const estadoNum = Number(editActivo) === 1 ? 1 : 0;
+    const estadoNum = obtenerEstadoNumerico(editActivo);
+    const sueldoNuevoNum = Number(editSueldoSemanal);
 
     if (!nombreTrim) {
       setErrorEditarEmpleado("Ingresá el nombre del empleado.");
       return;
+    }
+
+    if (estadoNum === 2) {
+      if (
+        editSueldoSemanal === "" ||
+        Number.isNaN(sueldoNuevoNum) ||
+        sueldoNuevoNum <= 0
+      ) {
+        setErrorEditarEmpleado("Ingresá un sueldo semanal válido mayor a 0.");
+        return;
+      }
     }
 
     const duplicado = buscarEmpleadoDuplicado(
@@ -684,18 +1067,18 @@ export default function Empleados({ onActualizado }) {
 
     setGuardandoEdicion(true);
     try {
+      const payload = {
+        nombre: nombreTrim,
+        telefono: telTrim || null,
+        activo: estadoNum,
+        sueldo_semanal: estadoNum === 2 ? sueldoNuevoNum : null,
+        vigente_desde: estadoNum === 2 ? editVigenteDesde || hoyISO() : null,
+      };
+
       try {
-        await api.patch(`/empleados/${empleadoEditando.id}`, {
-          nombre: nombreTrim,
-          telefono: telTrim || null,
-          activo: estadoNum,
-        });
+        await api.patch(`/empleados/${empleadoEditando.id}`, payload);
       } catch {
-        await api.put(`/empleados/${empleadoEditando.id}`, {
-          nombre: nombreTrim,
-          telefono: telTrim || null,
-          activo: estadoNum,
-        });
+        await api.put(`/empleados/${empleadoEditando.id}`, payload);
       }
 
       await cargarDatos();
@@ -794,6 +1177,43 @@ export default function Empleados({ onActualizado }) {
     }
   };
 
+  const abrirDetalleDeEmpleado = () => {
+    if (empleadoSeleccionado?.pagos?.length > 0) {
+      const dtUltima = parseFechaLocal(empleadoSeleccionado.pagos[0].fecha);
+      if (dtUltima) {
+        setFechaCalendario(
+          new Date(dtUltima.getFullYear(), dtUltima.getMonth(), 1),
+        );
+      }
+    } else {
+      setFechaCalendario(new Date());
+    }
+    setModalDetalleEmpleado(true);
+  };
+
+  const cambiarMesCalendario = (delta) => {
+    if (delta < 0 && !puedeIrMesAnterior) return;
+    setFechaCalendario((prev) => {
+      const candidato = new Date(
+        prev.getFullYear(),
+        prev.getMonth() + delta,
+        1,
+      );
+      if (mesInicioEmpleado) {
+        const minFecha = new Date(
+          mesInicioEmpleado.year,
+          mesInicioEmpleado.monthIndex,
+          1,
+        );
+        if (candidato < minFecha) return minFecha;
+      }
+      return candidato;
+    });
+  };
+
+  const hoyIsoStr = hoyISO();
+  const esSueldoSemanalDetalle = empleadoSeleccionado?.estadoNum === 2;
+
   return (
     <div style={styles.container}>
       {createPortal(
@@ -818,7 +1238,7 @@ export default function Empleados({ onActualizado }) {
       )}
 
       <div style={styles.layoutGrid}>
-        {/* COLUMNA IZQUIERDA: Credenciales / Legajos del equipo */}
+        {/* COLUMNA IZQUIERDA */}
         <div style={styles.panel}>
           <div style={styles.panelHeader}>
             <div>
@@ -852,6 +1272,8 @@ export default function Empleados({ onActualizado }) {
                 setErrorNuevoEmpleado("");
                 setNuevoNombre("");
                 setNuevoTelefono("");
+                setTipoSueldoNuevo("eventual");
+                setNuevoSueldoSemanal("");
                 setModalNuevoEmpleado(true);
               }}
               style={styles.btnPrimary}
@@ -894,7 +1316,7 @@ export default function Empleados({ onActualizado }) {
                     key={emp.id}
                     type="button"
                     onClick={() => handleSeleccionarEmpleado(emp.id)}
-                    style={styles.credencialCard(seleccionada, emp.activoBool)}
+                    style={styles.credencialCard(seleccionada, emp.estadoNum)}
                   >
                     <div
                       style={{
@@ -926,8 +1348,8 @@ export default function Empleados({ onActualizado }) {
                           >
                             {emp.nombre}
                           </span>
-                          <span style={styles.pillEstado(emp.activoBool)}>
-                            {emp.activoBool ? "● Activo" : "○ Inactivo"}
+                          <span style={styles.pillModalidad(emp.estadoNum)}>
+                            {etiquetaModalidadLista(emp.estadoNum)}
                           </span>
                         </div>
 
@@ -938,7 +1360,10 @@ export default function Empleados({ onActualizado }) {
                             marginTop: "3px",
                           }}
                         >
-                          Tel: {emp.telefono || "Sin teléfono"} · Alta:{" "}
+                          Tel: {emp.telefono || "Sin teléfono"}
+                          {emp.estadoNum === 2 &&
+                            ` · Semanal: ${formatearMoneda(emp.sueldoSemanal)}`}
+                          {" · Alta: "}
                           {formatearFechaCorta(emp.creado_en)}
                         </div>
                       </div>
@@ -950,7 +1375,7 @@ export default function Empleados({ onActualizado }) {
           )}
         </div>
 
-        {/* COLUMNA DERECHA: Info del empleado + Ver detalle + Form nuevo pago */}
+        {/* COLUMNA DERECHA */}
         <div style={styles.panel}>
           <div style={styles.panelHeader}>
             <h2 style={styles.panelTitle}>
@@ -962,22 +1387,8 @@ export default function Empleados({ onActualizado }) {
             {empleadoSeleccionado && (
               <button
                 type="button"
-                onClick={() => setModalDetalleEmpleado(true)}
+                onClick={abrirDetalleDeEmpleado}
                 style={styles.btnVerDetalle}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background =
-                    "linear-gradient(135deg, #ccfbf1 0%, #99f6e4 100%)";
-                  e.currentTarget.style.transform = "translateY(-1px)";
-                  e.currentTarget.style.boxShadow =
-                    "0 4px 12px rgba(15, 118, 110, 0.22)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background =
-                    "linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%)";
-                  e.currentTarget.style.transform = "translateY(0)";
-                  e.currentTarget.style.boxShadow =
-                    "0 2px 8px rgba(15, 118, 110, 0.14)";
-                }}
               >
                 <IconoDetalle />
                 <span>Ver detalle</span>
@@ -1007,7 +1418,8 @@ export default function Empleados({ onActualizado }) {
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: "12px",
+                    gap: "11px",
+                    minWidth: 0,
                   }}
                 >
                   <div
@@ -1017,55 +1429,37 @@ export default function Empleados({ onActualizado }) {
                   >
                     {obtenerIniciales(empleadoSeleccionado.nombre)}
                   </div>
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        flexWrap: "wrap",
+                        fontWeight: "900",
+                        fontSize: "1rem",
+                        color: "#0f172a",
                       }}
                     >
-                      <span
-                        style={{
-                          fontWeight: "900",
-                          fontSize: "1.05rem",
-                          color: "#0f172a",
-                        }}
-                      >
-                        {empleadoSeleccionado.nombre}
-                      </span>
-                      <span
-                        style={styles.pillEstado(
-                          empleadoSeleccionado.activoBool,
-                        )}
-                      >
-                        {empleadoSeleccionado.activoBool
-                          ? "● Activo"
-                          : "○ Inactivo"}
-                      </span>
+                      {empleadoSeleccionado.nombre}
                     </div>
                     <div
                       style={{
                         fontSize: "0.82rem",
                         color: "#475569",
-                        marginTop: "4px",
-                      }}
-                    >
-                      Teléfono:{" "}
-                      <strong>
-                        {empleadoSeleccionado.telefono || "No registrado"}
-                      </strong>
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "0.78rem",
-                        color: "#64748b",
                         marginTop: "2px",
                       }}
                     >
-                      Registrado el:{" "}
-                      {formatearFechaCorta(empleadoSeleccionado.creado_en)}
+                      Tel:{" "}
+                      <strong>
+                        {empleadoSeleccionado.telefono || "No registrado"}
+                      </strong>
+                      {empleadoSeleccionado.estadoNum === 2 && (
+                        <>
+                          {" · "}Semanal:{" "}
+                          <strong style={{ color: "#5b21b6" }}>
+                            {formatearMoneda(
+                              empleadoSeleccionado.sueldoSemanal,
+                            )}
+                          </strong>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1074,13 +1468,7 @@ export default function Empleados({ onActualizado }) {
                   type="button"
                   onClick={() => abrirModalEditarEmpleado(empleadoSeleccionado)}
                   style={styles.btnEditarDiscreto}
-                  title="Modificar datos o estado del empleado"
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = "#e2e8f0";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = "#f1f5f9";
-                  }}
+                  title="Editar empleado"
                 >
                   <IconoLapiz size={14} />
                   <span>Editar</span>
@@ -1177,22 +1565,13 @@ export default function Empleados({ onActualizado }) {
 
               <h3
                 style={{
-                  margin: "0 0 6px",
+                  margin: "0 0 14px",
                   fontSize: "1.15rem",
                   fontWeight: "800",
                 }}
               >
                 Nuevo Empleado
               </h3>
-              <p
-                style={{
-                  margin: "0 0 14px",
-                  fontSize: "0.82rem",
-                  color: "#64748b",
-                }}
-              >
-                Se creará inicialmente en estado <strong>Activo</strong>.
-              </p>
 
               {errorNuevoEmpleado && (
                 <div style={styles.alertaError}>{errorNuevoEmpleado}</div>
@@ -1210,7 +1589,7 @@ export default function Empleados({ onActualizado }) {
                   />
                 </div>
 
-                <div style={{ marginBottom: "16px" }}>
+                <div style={{ marginBottom: "12px" }}>
                   <label style={styles.label}>Teléfono</label>
                   <input
                     type="text"
@@ -1224,6 +1603,74 @@ export default function Empleados({ onActualizado }) {
 
                 <div
                   style={{
+                    padding: "10px 12px",
+                    borderRadius: "9px",
+                    backgroundColor: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    marginBottom: "12px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      fontSize: "0.86rem",
+                      fontWeight: "700",
+                      color: "#0f172a",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="tipoSueldoNuevo"
+                      checked={tipoSueldoNuevo === "eventual"}
+                      onChange={() => setTipoSueldoNuevo("eventual")}
+                    />
+                    <span>Por trabajo / eventual</span>
+                  </label>
+
+                  <label
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      fontSize: "0.86rem",
+                      fontWeight: "700",
+                      color: "#5b21b6",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="tipoSueldoNuevo"
+                      checked={tipoSueldoNuevo === "semanal"}
+                      onChange={() => setTipoSueldoNuevo("semanal")}
+                    />
+                    <span>Sueldo semanal</span>
+                  </label>
+                </div>
+
+                {tipoSueldoNuevo === "semanal" && (
+                  <div style={{ marginBottom: "16px" }}>
+                    <label style={styles.label}>Sueldo semanal *</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="Ej: 150000"
+                      value={nuevoSueldoSemanal}
+                      onChange={(e) => setNuevoSueldoSemanal(e.target.value)}
+                      style={styles.input}
+                    />
+                  </div>
+                )}
+
+                <div
+                  style={{
                     display: "flex",
                     justifyContent: "flex-end",
                     gap: "8px",
@@ -1232,7 +1679,7 @@ export default function Empleados({ onActualizado }) {
                   <button
                     type="button"
                     onClick={() => setModalNuevoEmpleado(false)}
-                    style={styles.btnSecondary}
+                    style={styles.btnSecondary(false)}
                   >
                     Cancelar
                   </button>
@@ -1302,17 +1749,52 @@ export default function Empleados({ onActualizado }) {
                   />
                 </div>
 
-                <div style={{ marginBottom: "16px" }}>
-                  <label style={styles.label}>Estado</label>
+                <div style={{ marginBottom: "12px" }}>
+                  <label style={styles.label}>Modalidad</label>
                   <select
                     value={editActivo}
                     onChange={(e) => setEditActivo(e.target.value)}
                     style={styles.select}
                   >
-                    <option value="1">Activo</option>
+                    <option value="1">Por trabajo / eventual</option>
+                    <option value="2">Sueldo semanal</option>
                     <option value="0">Inactivo</option>
                   </select>
                 </div>
+
+                {Number(editActivo) === 2 && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(160px, 1fr))",
+                      gap: "10px",
+                      marginBottom: "16px",
+                    }}
+                  >
+                    <div>
+                      <label style={styles.label}>Sueldo semanal *</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        inputMode="decimal"
+                        value={editSueldoSemanal}
+                        onChange={(e) => setEditSueldoSemanal(e.target.value)}
+                        style={styles.input}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={styles.label}>Vigente desde</label>
+                      <input
+                        type="date"
+                        value={editVigenteDesde}
+                        onChange={(e) => setEditVigenteDesde(e.target.value)}
+                        style={styles.input}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div
                   style={{
@@ -1324,7 +1806,7 @@ export default function Empleados({ onActualizado }) {
                   <button
                     type="button"
                     onClick={() => setEmpleadoEditando(null)}
-                    style={styles.btnSecondary}
+                    style={styles.btnSecondary(false)}
                   >
                     Cancelar
                   </button>
@@ -1345,12 +1827,12 @@ export default function Empleados({ onActualizado }) {
           document.body,
         )}
 
-      {/* Modal Ver Detalle (Pagos realizados al empleado) */}
+      {/* Modal Ver Detalle */}
       {modalDetalleEmpleado &&
         empleadoSeleccionado &&
         createPortal(
           <div style={styles.modalOverlay}>
-            <div style={styles.modalCard}>
+            <div style={styles.modalDetalleGrande}>
               <button
                 type="button"
                 onClick={() => setModalDetalleEmpleado(false)}
@@ -1361,168 +1843,274 @@ export default function Empleados({ onActualizado }) {
 
               <h3
                 style={{
-                  margin: "0 0 4px",
-                  fontSize: "1.15rem",
+                  margin: "0 0 14px",
+                  fontSize: "1.2rem",
                   fontWeight: "800",
                 }}
               >
-                Detalle de Pagos · {empleadoSeleccionado.nombre}
+                {empleadoSeleccionado.nombre}
               </h3>
-              <p
-                style={{
-                  margin: "0 0 14px",
-                  fontSize: "0.82rem",
-                  color: "#64748b",
-                }}
-              >
-                Tel: {empleadoSeleccionado.telefono || "Sin teléfono"} ·{" "}
-                {empleadoSeleccionado.activoBool ? "Activo" : "Inactivo"}
-              </p>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: "10px",
-                  marginBottom: "14px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <div
+              <div style={styles.calendarHeaderNav}>
+                <button
+                  type="button"
+                  disabled={!puedeIrMesAnterior}
+                  onClick={() => cambiarMesCalendario(-1)}
+                  style={styles.btnSecondary(!puedeIrMesAnterior)}
+                >
+                  ◀ Mes anterior
+                </button>
+                <h4
                   style={{
-                    flex: "1 1 130px",
-                    padding: "10px 12px",
-                    borderRadius: "9px",
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #e2e8f0",
+                    margin: 0,
+                    fontSize: "1.05rem",
+                    fontWeight: "800",
+                    color: "#0f172a",
+                    textTransform: "capitalize",
                   }}
                 >
-                  <div
-                    style={{
-                      fontSize: "0.72rem",
-                      color: "#64748b",
-                      fontWeight: "700",
-                    }}
-                  >
-                    Pagos realizados
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "1.05rem",
-                      fontWeight: "900",
-                      color: "#0f172a",
-                      marginTop: "2px",
-                    }}
-                  >
-                    {empleadoSeleccionado.pagos.length}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    flex: "1 1 150px",
-                    padding: "10px 12px",
-                    borderRadius: "9px",
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                  }}
+                  {fechaCalendario.toLocaleDateString("es-AR", {
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => cambiarMesCalendario(1)}
+                  style={styles.btnSecondary(false)}
                 >
-                  <div
-                    style={{
-                      fontSize: "0.72rem",
-                      color: "#64748b",
-                      fontWeight: "700",
-                    }}
-                  >
-                    Total abonado
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "1.05rem",
-                      fontWeight: "900",
-                      color: "#15803d",
-                      marginTop: "2px",
-                    }}
-                  >
-                    {formatearMoneda(empleadoSeleccionado.totalPagado)}
-                  </div>
-                </div>
+                  Mes siguiente ▶
+                </button>
               </div>
 
-              {empleadoSeleccionado.pagos.length === 0 ? (
+              <div style={{ overflowX: "auto", marginBottom: "18px" }}>
+                <table
+                  style={{
+                    ...styles.calendarTable,
+                    minWidth: esSueldoSemanalDetalle ? "840px" : "740px",
+                  }}
+                >
+                  <thead>
+                    <tr>
+                      {esSueldoSemanalDetalle && (
+                        <th
+                          style={{
+                            ...styles.calendarTh,
+                            backgroundColor: "#ede9fe",
+                            color: "#5b21b6",
+                            width: "120px",
+                          }}
+                        >
+                          Sueldo semanal
+                        </th>
+                      )}
+                      {[
+                        "Lunes",
+                        "Martes",
+                        "Miércoles",
+                        "Jueves",
+                        "Viernes",
+                        "Sábado",
+                        "Domingo",
+                      ].map((dia) => (
+                        <th key={dia} style={styles.calendarTh}>
+                          {dia}
+                        </th>
+                      ))}
+                      <th
+                        style={{
+                          ...styles.calendarTh,
+                          backgroundColor: "#dcfce7",
+                          color: "#166534",
+                          width: "125px",
+                        }}
+                      >
+                        Total de la semana
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {datosCalendario.semanas.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={esSueldoSemanalDetalle ? 9 : 8}
+                          style={{
+                            border: "1px solid #cbd5e1",
+                            padding: "20px",
+                            textAlign: "center",
+                            color: "#64748b",
+                            fontSize: "0.86rem",
+                          }}
+                        >
+                          No hay semanas iniciadas en este mes.
+                        </td>
+                      </tr>
+                    ) : (
+                      datosCalendario.semanas.map((sem) => (
+                        <tr key={sem.clave}>
+                          {esSueldoSemanalDetalle && (
+                            <td
+                              style={{
+                                border: "1px solid #cbd5e1",
+                                padding: "8px",
+                                backgroundColor: "#f5f3ff",
+                                color: "#4c1d95",
+                                fontWeight: "800",
+                                fontSize: "0.82rem",
+                                textAlign: "center",
+                                verticalAlign: "middle",
+                              }}
+                            >
+                              {formatearMoneda(sem.sueldoSemana)}
+                            </td>
+                          )}
+
+                          {sem.dias.map((celda) => {
+                            const esHoy = celda.iso === hoyIsoStr;
+                            const tienePago = celda.montoDia > 0;
+                            const cellStyle = esHoy
+                              ? styles.calendarCellToday
+                              : styles.calendarCell;
+
+                            return (
+                              <td key={celda.iso} style={cellStyle}>
+                                <div
+                                  style={{
+                                    fontSize: "0.8rem",
+                                    fontWeight: "700",
+                                    marginBottom: "4px",
+                                    color: celda.esMesActual
+                                      ? "#0f172a"
+                                      : "#64748b",
+                                  }}
+                                >
+                                  {celda.diaNumero}/{celda.mesNumero}
+                                </div>
+                                {tienePago && (
+                                  <div
+                                    style={{
+                                      backgroundColor: "#dcfce7",
+                                      border: "1px solid #86efac",
+                                      color: "#166534",
+                                      borderRadius: "6px",
+                                      padding: "4px 6px",
+                                      textAlign: "center",
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        fontSize: "0.78rem",
+                                        fontWeight: "800",
+                                      }}
+                                    >
+                                      {formatearMoneda(celda.montoDia)}
+                                    </div>
+                                    {celda.observacionDia && (
+                                      <div
+                                        title={celda.observacionDia}
+                                        style={{
+                                          fontSize: "0.69rem",
+                                          fontWeight: "600",
+                                          color: "#14532d",
+                                          marginTop: "2px",
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        {celda.observacionDia}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+
+                          <td
+                            style={{
+                              border: "1px solid #cbd5e1",
+                              padding: "8px",
+                              backgroundColor:
+                                sem.totalSemana > 0 ? "#f0fdf4" : "#f8fafc",
+                              color:
+                                sem.totalSemana > 0 ? "#15803d" : "#64748b",
+                              fontWeight: "900",
+                              fontSize: "0.84rem",
+                              textAlign: "center",
+                              verticalAlign: "middle",
+                            }}
+                          >
+                            {formatearMoneda(sem.totalSemana)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {datosCalendario.resumenMesVisible && (
                 <div
                   style={{
-                    padding: "18px",
-                    textAlign: "center",
+                    padding: "14px 16px",
+                    borderRadius: "10px",
                     backgroundColor: "#f8fafc",
-                    borderRadius: "9px",
-                    border: "1px solid #e2e8f0",
-                    color: "#64748b",
-                    fontSize: "0.86rem",
-                    marginBottom: "14px",
+                    border: "1px solid #cbd5e1",
+                    marginBottom: "16px",
                   }}
                 >
-                  No se han realizado pagos a este empleado.
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "8px",
-                    maxHeight: "280px",
-                    overflowY: "auto",
-                    marginBottom: "14px",
-                  }}
-                >
-                  {empleadoSeleccionado.pagos.map((pg) => (
+                  <div
+                    style={{
+                      fontWeight: "800",
+                      fontSize: "0.94rem",
+                      color: "#0f172a",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    Resumen de {datosCalendario.resumenMesVisible.nombreMes}
+                  </div>
+
+                  {esSueldoSemanalDetalle ? (
                     <div
-                      key={pg.id ?? `${pg.empleado_id}-${pg.fecha}-${pg.monto}`}
                       style={{
                         display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "10px",
-                        padding: "10px 12px",
-                        borderRadius: "8px",
-                        backgroundColor: "#f8fafc",
-                        border: "1px solid #cbd5e1",
+                        gap: "24px",
+                        flexWrap: "wrap",
+                        fontSize: "0.88rem",
                       }}
                     >
                       <div>
-                        <div
-                          style={{
-                            fontWeight: "800",
-                            fontSize: "0.85rem",
-                            color: "#0f172a",
-                          }}
-                        >
-                          {formatearFechaCorta(pg.fecha)}
-                        </div>
-                        {pg.observacion && (
-                          <div
-                            style={{
-                              fontSize: "0.78rem",
-                              color: "#475569",
-                              marginTop: "2px",
-                            }}
-                          >
-                            {pg.observacion}
-                          </div>
+                        Total que le correspondía al mes (
+                        {datosCalendario.resumenMesVisible.cantidadSemanas}{" "}
+                        {datosCalendario.resumenMesVisible.cantidadSemanas === 1
+                          ? "semana"
+                          : "semanas"}
+                        ):{" "}
+                        <strong>
+                          {formatearMoneda(
+                            datosCalendario.resumenMesVisible
+                              .totalCorrespondiente,
+                          )}
+                        </strong>
+                      </div>
+                      <div style={{ color: "#15803d", fontWeight: "800" }}>
+                        Total cobrado:{" "}
+                        {formatearMoneda(
+                          datosCalendario.resumenMesVisible.totalCobrado,
                         )}
                       </div>
-
-                      <div
-                        style={{
-                          fontWeight: "900",
-                          fontSize: "0.94rem",
-                          color: "#15803d",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {formatearMoneda(pg.monto)}
-                      </div>
                     </div>
-                  ))}
+                  ) : (
+                    <div style={{ fontSize: "0.88rem" }}>
+                      Total del mes:{" "}
+                      <strong style={{ color: "#15803d" }}>
+                        {formatearMoneda(
+                          datosCalendario.resumenMesVisible.totalCobrado,
+                        )}
+                      </strong>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1530,7 +2118,7 @@ export default function Empleados({ onActualizado }) {
                 <button
                   type="button"
                   onClick={() => setModalDetalleEmpleado(false)}
-                  style={styles.btnSecondary}
+                  style={styles.btnSecondary(false)}
                 >
                   Cerrar
                 </button>
@@ -1560,17 +2148,8 @@ export default function Empleados({ onActualizado }) {
                   fontWeight: "800",
                 }}
               >
-                ¿Estás seguro de registrar este pago?
+                ¿Confirmar este pago?
               </h3>
-              <p
-                style={{
-                  margin: "0 0 14px",
-                  fontSize: "0.84rem",
-                  color: "#475569",
-                }}
-              >
-                Revisá los datos antes de confirmar:
-              </p>
 
               <div
                 style={{
@@ -1579,7 +2158,7 @@ export default function Empleados({ onActualizado }) {
                   padding: "12px 14px",
                   backgroundColor: "#f8fafc",
                   fontSize: "0.86rem",
-                  marginBottom: "16px",
+                  margin: "12px 0 16px",
                   display: "flex",
                   flexDirection: "column",
                   gap: "6px",
@@ -1615,7 +2194,7 @@ export default function Empleados({ onActualizado }) {
                 <button
                   type="button"
                   onClick={() => setConfirmacionPago(null)}
-                  style={styles.btnSecondary}
+                  style={styles.btnSecondary(false)}
                 >
                   Cancelar
                 </button>

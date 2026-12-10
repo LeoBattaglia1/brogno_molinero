@@ -1,15 +1,31 @@
 const { pool } = require("../config/db");
 
+function normalizarActivo(valor, porDefecto = 1) {
+  if (valor === undefined || valor === null || valor === "") return porDefecto;
+  const n = Number(valor);
+  if (n === 2) return 2;
+  if (n === 1 || valor === true) return 1;
+  return 0;
+}
+
+function hoyISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 async function index(req, res, next) {
   try {
     const soloActivos =
       req.query.activo !== undefined ? Number(req.query.activo) : null;
 
     let sql =
-      "SELECT id, nombre, telefono, activo, creado_en FROM empleados WHERE 1=1";
+      "SELECT id, nombre, telefono, activo, sueldo_semanal, creado_en FROM empleados WHERE 1=1";
     const params = [];
 
-    if (soloActivos === 0 || soloActivos === 1) {
+    if (soloActivos === 0 || soloActivos === 1 || soloActivos === 2) {
       sql += " AND activo = ?";
       params.push(soloActivos);
     }
@@ -31,7 +47,7 @@ async function show(req, res, next) {
     }
 
     const [rows] = await pool.query(
-      "SELECT id, nombre, telefono, activo, creado_en FROM empleados WHERE id = ?",
+      "SELECT id, nombre, telefono, activo, sueldo_semanal, creado_en FROM empleados WHERE id = ?",
       [id],
     );
 
@@ -39,7 +55,39 @@ async function show(req, res, next) {
       return res.status(404).json({ error: "Empleado no encontrado" });
     }
 
-    res.json(rows[0]);
+    const [historial] = await pool.query(
+      "SELECT id, empleado_id, sueldo_semanal, vigente_desde, creado_en FROM empleado_sueldos WHERE empleado_id = ? ORDER BY vigente_desde ASC, id ASC",
+      [id],
+    );
+
+    res.json({
+      ...rows[0],
+      historial_sueldos: historial,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function historialSueldos(req, res, next) {
+  try {
+    const id = req.params.id ? Number(req.params.id) : null;
+    if (id !== null && (!Number.isInteger(id) || id <= 0)) {
+      return res.status(400).json({ error: "ID de empleado inválido" });
+    }
+
+    if (id) {
+      const [rows] = await pool.query(
+        "SELECT id, empleado_id, sueldo_semanal, vigente_desde, creado_en FROM empleado_sueldos WHERE empleado_id = ? ORDER BY vigente_desde ASC, id ASC",
+        [id],
+      );
+      return res.json(rows);
+    }
+
+    const [rows] = await pool.query(
+      "SELECT id, empleado_id, sueldo_semanal, vigente_desde, creado_en FROM empleado_sueldos ORDER BY vigente_desde ASC, id ASC",
+    );
+    res.json(rows);
   } catch (error) {
     next(error);
   }
@@ -47,23 +95,51 @@ async function show(req, res, next) {
 
 async function store(req, res, next) {
   try {
-    const { nombre, telefono, activo } = req.body;
+    const { nombre, telefono, activo, sueldo_semanal, vigente_desde } =
+      req.body;
     if (!nombre || !String(nombre).trim()) {
       return res
         .status(400)
         .json({ error: "El nombre del empleado es obligatorio" });
     }
 
-    const activoVal =
-      activo === undefined || activo === null ? 1 : Number(activo) ? 1 : 0;
+    const activoVal = normalizarActivo(activo, 1);
+    const sueldoNum =
+      activoVal === 2 &&
+      sueldo_semanal !== undefined &&
+      sueldo_semanal !== null &&
+      sueldo_semanal !== ""
+        ? Number(sueldo_semanal)
+        : null;
+
+    if (
+      activoVal === 2 &&
+      (sueldoNum === null || Number.isNaN(sueldoNum) || sueldoNum <= 0)
+    ) {
+      return res.status(400).json({
+        error: "El sueldo semanal es obligatorio y debe ser mayor a 0",
+      });
+    }
 
     const [result] = await pool.query(
-      "INSERT INTO empleados (nombre, telefono, activo) VALUES (?, ?, ?)",
-      [String(nombre).trim(), telefono || null, activoVal],
+      "INSERT INTO empleados (nombre, telefono, activo, sueldo_semanal) VALUES (?, ?, ?, ?)",
+      [String(nombre).trim(), telefono || null, activoVal, sueldoNum],
     );
 
+    if (activoVal === 2 && sueldoNum !== null) {
+      const fechaVigencia =
+        vigente_desde && String(vigente_desde).trim()
+          ? String(vigente_desde).trim().slice(0, 10)
+          : hoyISO();
+
+      await pool.query(
+        "INSERT INTO empleado_sueldos (empleado_id, sueldo_semanal, vigente_desde) VALUES (?, ?, ?)",
+        [result.insertId, sueldoNum, fechaVigencia],
+      );
+    }
+
     const [rows] = await pool.query(
-      "SELECT id, nombre, telefono, activo, creado_en FROM empleados WHERE id = ?",
+      "SELECT id, nombre, telefono, activo, sueldo_semanal, creado_en FROM empleados WHERE id = ?",
       [result.insertId],
     );
 
@@ -76,7 +152,8 @@ async function store(req, res, next) {
 async function update(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const { nombre, telefono, activo } = req.body;
+    const { nombre, telefono, activo, sueldo_semanal, vigente_desde } =
+      req.body;
 
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: "ID de empleado inválido" });
@@ -87,20 +164,57 @@ async function update(req, res, next) {
         .json({ error: "El nombre del empleado es obligatorio" });
     }
 
-    const activoVal =
-      activo === undefined || activo === null ? 1 : Number(activo) ? 1 : 0;
-
-    const [result] = await pool.query(
-      "UPDATE empleados SET nombre = ?, telefono = ?, activo = ? WHERE id = ?",
-      [String(nombre).trim(), telefono || null, activoVal, id],
+    const [existentes] = await pool.query(
+      "SELECT id, activo, sueldo_semanal FROM empleados WHERE id = ?",
+      [id],
     );
-
-    if (result.affectedRows === 0) {
+    if (existentes.length === 0) {
       return res.status(404).json({ error: "Empleado no encontrado" });
     }
 
+    const previo = existentes[0];
+    const activoVal = normalizarActivo(activo, Number(previo.activo) || 1);
+    const sueldoNum =
+      activoVal === 2 &&
+      sueldo_semanal !== undefined &&
+      sueldo_semanal !== null &&
+      sueldo_semanal !== ""
+        ? Number(sueldo_semanal)
+        : null;
+
+    if (
+      activoVal === 2 &&
+      (sueldoNum === null || Number.isNaN(sueldoNum) || sueldoNum <= 0)
+    ) {
+      return res.status(400).json({
+        error: "El sueldo semanal es obligatorio y debe ser mayor a 0",
+      });
+    }
+
+    await pool.query(
+      "UPDATE empleados SET nombre = ?, telefono = ?, activo = ?, sueldo_semanal = ? WHERE id = ?",
+      [String(nombre).trim(), telefono || null, activoVal, sueldoNum, id],
+    );
+
+    const sueldoPrevioNum = Number(previo.sueldo_semanal || 0);
+    if (
+      activoVal === 2 &&
+      sueldoNum !== null &&
+      (Number(previo.activo) !== 2 || sueldoNum !== sueldoPrevioNum)
+    ) {
+      const fechaVigencia =
+        vigente_desde && String(vigente_desde).trim()
+          ? String(vigente_desde).trim().slice(0, 10)
+          : hoyISO();
+
+      await pool.query(
+        "INSERT INTO empleado_sueldos (empleado_id, sueldo_semanal, vigente_desde) VALUES (?, ?, ?)",
+        [id, sueldoNum, fechaVigencia],
+      );
+    }
+
     const [rows] = await pool.query(
-      "SELECT id, nombre, telefono, activo, creado_en FROM empleados WHERE id = ?",
+      "SELECT id, nombre, telefono, activo, sueldo_semanal, creado_en FROM empleados WHERE id = ?",
       [id],
     );
 
@@ -135,4 +249,11 @@ async function destroy(req, res, next) {
   }
 }
 
-module.exports = { index, show, store, update, destroy };
+module.exports = {
+  index,
+  show,
+  historialSueldos,
+  store,
+  update,
+  destroy,
+};
