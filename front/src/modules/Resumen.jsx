@@ -1,7 +1,9 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import api from "../api/api";
+
+const URL_ARCA = "https://www.afip.gob.ar/landing/default.asp";
 
 function obtenerMesActualYYYYMM() {
   const ahora = new Date();
@@ -143,6 +145,17 @@ const styles = {
     fontSize: "0.88rem",
     fontWeight: "600",
   },
+  btnArca: {
+    padding: "9px 14px",
+    borderRadius: "8px",
+    border: "1px solid #94a3b8",
+    backgroundColor: "#64748b",
+    color: "#ffffff",
+    fontWeight: "800",
+    fontSize: "0.86rem",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  },
   btnInforme: {
     padding: "9px 16px",
     borderRadius: "8px",
@@ -197,12 +210,6 @@ const styles = {
     minWidth: "280px",
     width: "30%",
   },
-  tdPago: {
-    padding: "8px 10px",
-    borderBottom: "1px solid #e2e8f0",
-    backgroundColor: "#f0fdf4",
-    verticalAlign: "top",
-  },
   td: {
     padding: "8px 10px",
     borderBottom: "1px solid #e2e8f0",
@@ -221,6 +228,23 @@ const styles = {
     fontWeight: "900",
     color: "#14532d",
   },
+  footerTrabajosRow: {
+    backgroundColor: "#e2e8f0",
+    fontWeight: "900",
+    color: "#0f172a",
+  },
+  referenciasBox: {
+    marginTop: "10px",
+    padding: "10px 14px",
+    borderRadius: "8px",
+    backgroundColor: "rgba(15, 23, 42, 0.72)",
+    border: "1px solid rgba(148, 163, 184, 0.25)",
+    fontSize: "0.82rem",
+    color: "#e2e8f0",
+    display: "flex",
+    flexDirection: "column",
+    gap: "4px",
+  },
 };
 
 export default function Resumen() {
@@ -234,40 +258,48 @@ export default function Resumen() {
   const [cargando, setCargando] = useState(true);
   const [generandoPdf, setGenerandoPdf] = useState(false);
 
-  const cargarDatos = useCallback(async () => {
-    setCargando(true);
-    try {
-      const [resTra, resPag, resCli, resTipos] = await Promise.all([
-        api.get("/trabajos").catch((err) => {
-          console.error("Error en GET /trabajos:", err);
-          return { data: [] };
-        }),
-        api.get("/pagos").catch((err) => {
-          console.error("Error en GET /pagos:", err);
-          return { data: [] };
-        }),
-        api.get("/clientes").catch((err) => {
-          console.error("Error en GET /clientes:", err);
-          return { data: [] };
-        }),
-        api.get("/tipos_pago").catch((err) => {
-          console.error("Error en GET /tipos_pago:", err);
-          return { data: [] };
-        }),
-      ]);
-
-      setTrabajos(extraerLista(resTra?.data, "trabajos"));
-      setPagos(extraerLista(resPag?.data, "pagos"));
-      setClientes(extraerLista(resCli?.data, "clientes"));
-      setTiposPago(extraerLista(resTipos?.data, "tipos_pago"));
-    } finally {
-      setCargando(false);
-    }
-  }, []);
-
   useEffect(() => {
-    cargarDatos();
-  }, [cargarDatos]);
+    let cancelado = false;
+
+    async function inicializar() {
+      setCargando(true);
+      try {
+        const [resTra, resPag, resCli, resTipos] = await Promise.all([
+          api.get("/trabajos").catch((err) => {
+            console.error("Error en GET /trabajos:", err);
+            return { data: [] };
+          }),
+          api.get("/pagos").catch((err) => {
+            console.error("Error en GET /pagos:", err);
+            return { data: [] };
+          }),
+          api.get("/clientes").catch((err) => {
+            console.error("Error en GET /clientes:", err);
+            return { data: [] };
+          }),
+          api.get("/tipos_pago").catch((err) => {
+            console.error("Error en GET /tipos_pago:", err);
+            return { data: [] };
+          }),
+        ]);
+
+        if (cancelado) return;
+
+        setTrabajos(extraerLista(resTra?.data, "trabajos"));
+        setPagos(extraerLista(resPag?.data, "pagos"));
+        setClientes(extraerLista(resCli?.data, "clientes"));
+        setTiposPago(extraerLista(resTipos?.data, "tipos_pago"));
+      } finally {
+        if (!cancelado) setCargando(false);
+      }
+    }
+
+    inicializar();
+
+    return () => {
+      cancelado = true;
+    };
+  }, []);
 
   const filasMes = useMemo(() => {
     const mapaClientes = new Map(
@@ -287,81 +319,107 @@ export default function Resumen() {
       ]),
     );
 
-    // Filtramos por fecha de pago (prioritaria para el informe contable)
-    const pagosDelMes = pagos
-      .filter((pg) => obtenerClaveMes(pg.fecha) === mesSeleccionado)
-      .sort((a, b) => {
-        const fa = parseFechaLocal(a.fecha)?.getTime() || 0;
-        const fb = parseFechaLocal(b.fecha)?.getTime() || 0;
-        return fa - fb || Number(a.id || 0) - Number(b.id || 0);
-      });
+    const trabajosPorId = new Map(trabajos.map((tr) => [Number(tr.id), tr]));
 
-    // Cola de trabajos por cliente (ordenados por fecha) para vincular cuando corresponde
-    const trabajosPorCliente = new Map();
-    const trabajosOrdenados = [...trabajos].sort((a, b) => {
+    const todosPagosOrdenados = [...pagos].sort((a, b) => {
       const fa = parseFechaLocal(a.fecha)?.getTime() || 0;
       const fb = parseFechaLocal(b.fecha)?.getTime() || 0;
       return fa - fb || Number(a.id || 0) - Number(b.id || 0);
     });
 
-    for (const tr of trabajosOrdenados) {
-      const cid = Number(tr.cliente_id);
-      const lista = trabajosPorCliente.get(cid) || [];
-      lista.push(tr);
-      trabajosPorCliente.set(cid, lista);
-    }
+    const usadoPorTrabajo = new Map();
 
-    return pagosDelMes.map((pg) => {
-      const cid = Number(pg.cliente_id);
-      const infoCli = mapaClientes.get(cid);
-      const clienteNombre =
-        pg.cliente_nombre || infoCli?.nombre || `Cliente #${cid}`;
-      const clienteCuit = pg.cliente_cuit || pg.cuit || infoCli?.cuit || "—";
-      const tipoPagoNombre =
-        pg.tipo_pago_nombre ||
-        pg.tipo_pago ||
-        mapaTiposPago.get(Number(pg.tipo_pago_id)) ||
-        "—";
-      const montoPagoNum = Number(pg.monto || 0);
-
-      // Buscamos si existe un trabajo del mismo cliente en el mismo mes para asociar
-      const colaTrabajos = trabajosPorCliente.get(cid) || [];
-      const idxTrabajoMes = colaTrabajos.findIndex(
-        (tr) => obtenerClaveMes(tr.fecha) === mesSeleccionado,
-      );
+    const pagosConTrabajo = todosPagosOrdenados.map((pg) => {
       const trabajoAsociado =
-        idxTrabajoMes >= 0 ? colaTrabajos.splice(idxTrabajoMes, 1)[0] : null;
+        pg.trabajo_id != null ? trabajosPorId.get(Number(pg.trabajo_id)) : null;
 
-      const esPagoAcumulado = !trabajoAsociado;
+      const montoPago = Number(pg.monto || 0);
+      const montoTrabajo = trabajoAsociado
+        ? Number(trabajoAsociado.monto || 0)
+        : null;
+
+      const tid = trabajoAsociado ? Number(trabajoAsociado.id) : null;
+      const acumuladoPrevio = tid != null ? usadoPorTrabajo.get(tid) || 0 : 0;
+      const nuevoAcumulado =
+        tid != null ? acumuladoPrevio + montoPago : montoPago;
+
+      if (tid != null) {
+        usadoPorTrabajo.set(tid, nuevoAcumulado);
+      }
+
+      const esParcial =
+        montoTrabajo != null &&
+        montoTrabajo > 0 &&
+        montoPago > 0 &&
+        montoPago < montoTrabajo;
+
+      const completaTrabajo =
+        montoTrabajo != null &&
+        montoTrabajo > 0 &&
+        acumuladoPrevio > 0 &&
+        acumuladoPrevio < montoTrabajo &&
+        nuevoAcumulado >= montoTrabajo;
+
+      const marca = completaTrabajo ? "**" : esParcial ? "*" : "";
 
       return {
-        key: `pg-${pg.id}`,
-        fechaPago: pg.fecha,
-        clienteNombre,
-        clienteCuit,
-        tipoPago: tipoPagoNombre,
-        montoPago: montoPagoNum,
-        esPagoAcumulado,
-        fechaTrabajo: trabajoAsociado ? trabajoAsociado.fecha : null,
-        campoNombre: trabajoAsociado
-          ? trabajoAsociado.campo_nombre || "—"
-          : "—",
-        descripcionTexto: trabajoAsociado
-          ? trabajoAsociado.descripcion || "—"
-          : pg.observacion
-            ? `Pago a cuenta / acumulado (${pg.observacion})`
-            : "Pago a cuenta / acumulado",
-        montoTrabajo: trabajoAsociado
-          ? Number(trabajoAsociado.monto || 0)
-          : null,
+        raw: pg,
+        trabajoAsociado,
+        montoPago,
+        montoTrabajo,
+        esParcial,
+        completaTrabajo,
+        marca,
       };
     });
+
+    return pagosConTrabajo
+      .filter((item) => obtenerClaveMes(item.raw.fecha) === mesSeleccionado)
+      .map((item) => {
+        const pg = item.raw;
+        const tr = item.trabajoAsociado;
+        const cid = Number(tr?.cliente_id ?? pg.cliente_id);
+        const infoCli = mapaClientes.get(cid);
+
+        const clienteNombre =
+          pg.cliente_nombre || infoCli?.nombre || `Cliente #${cid}`;
+        const clienteCuit = pg.cliente_cuit || pg.cuit || infoCli?.cuit || "—";
+        const tipoPagoNombre =
+          pg.tipo_pago_nombre ||
+          pg.tipo_pago ||
+          mapaTiposPago.get(Number(pg.tipo_pago_id)) ||
+          "—";
+
+        return {
+          key: `pg-${pg.id}`,
+          fechaPago: pg.fecha,
+          clienteNombre,
+          clienteCuit,
+          tipoPago: tipoPagoNombre,
+          montoPago: item.montoPago,
+          marca: item.marca,
+          esParcial: item.esParcial,
+          completaTrabajo: item.completaTrabajo,
+          fechaTrabajo: tr ? tr.fecha : null,
+          campoNombre: tr ? tr.campo_nombre || "—" : "—",
+          descripcionTexto: tr ? tr.descripcion || "—" : pg.observacion || "—",
+          montoTrabajo: item.montoTrabajo,
+        };
+      });
   }, [trabajos, pagos, clientes, tiposPago, mesSeleccionado]);
 
   const totalPagosMes = useMemo(
     () =>
       Math.round(
         filasMes.reduce((acc, f) => acc + Number(f.montoPago || 0), 0),
+      ),
+    [filasMes],
+  );
+
+  const totalTrabajosMes = useMemo(
+    () =>
+      Math.round(
+        filasMes.reduce((acc, f) => acc + Number(f.montoTrabajo || 0), 0),
       ),
     [filasMes],
   );
@@ -415,7 +473,6 @@ export default function Resumen() {
 
       cursorY += 20;
 
-      // Solo en el PDF incluimos el CUIT de cada cliente
       const head = [
         [
           "Fecha pago",
@@ -437,7 +494,7 @@ export default function Resumen() {
               f.clienteNombre,
               f.clienteCuit,
               f.tipoPago,
-              formatearMoneda(f.montoPago),
+              `${formatearMoneda(f.montoPago)}${f.marca}`,
               f.fechaTrabajo ? formatearFechaCorta(f.fechaTrabajo) : "—",
               f.campoNombre,
               f.descripcionTexto,
@@ -467,6 +524,10 @@ export default function Resumen() {
           cellPadding: 2.3,
           textColor: [15, 23, 42],
           overflow: "linebreak",
+          fillColor: [255, 255, 255],
+        },
+        alternateRowStyles: {
+          fillColor: [241, 245, 249],
         },
         headStyles: {
           fillColor: [30, 41, 59],
@@ -481,28 +542,37 @@ export default function Resumen() {
         margin: { left: marginX, right: marginX },
       });
 
-      const finalY = (doc.lastAutoTable?.finalY || cursorY + 10) + 8;
+      const finalY = (doc.lastAutoTable?.finalY || cursorY + 10) + 6;
 
       doc.setFillColor(220, 252, 231);
       doc.setDrawColor(22, 101, 52);
       doc.roundedRect(
         marginX,
-        finalY - 4,
+        finalY - 3,
         pageWidth - marginX * 2,
-        10,
+        8.5,
         2,
         2,
         "FD",
       );
 
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
+      doc.setFontSize(10);
       doc.setTextColor(20, 83, 45);
       doc.text(
-        `Total de todos los pagos: ${formatearMoneda(totalPagosMes)}`,
+        `Total pagos: ${formatearMoneda(totalPagosMes)}   |   Total trabajos: ${formatearMoneda(totalTrabajosMes)}`,
         pageWidth - marginX - 4,
         finalY + 2.5,
         { align: "right" },
+      );
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        "* Pago parcial del trabajo   |   ** Pago parcial para completar el total del trabajo",
+        marginX,
+        finalY + 11,
       );
 
       doc.save(`resumen-${mesSeleccionado}.pdf`);
@@ -521,6 +591,16 @@ export default function Resumen() {
         </h2>
 
         <div style={styles.controlsGroup}>
+          <button
+            type="button"
+            onClick={() =>
+              window.open(URL_ARCA, "_blank", "noopener,noreferrer")
+            }
+            style={styles.btnArca}
+          >
+            Ir a ARCA
+          </button>
+
           <label htmlFor="filtro-mes-resumen" style={styles.label}>
             Mes:
           </label>
@@ -584,60 +664,57 @@ export default function Resumen() {
                 </td>
               </tr>
             ) : (
-              filasMes.map((f) => (
-                <tr key={f.key}>
-                  <td style={{ ...styles.tdPago, fontWeight: "700" }}>
-                    {formatearFechaCorta(f.fechaPago)}
-                  </td>
-                  <td style={{ ...styles.tdPago, fontWeight: "700" }}>
-                    {f.clienteNombre}
-                  </td>
-                  <td style={styles.tdPago}>{f.tipoPago}</td>
-                  <td
-                    style={{
-                      ...styles.tdPago,
-                      textAlign: "right",
-                      fontWeight: "800",
-                      color: "#14532d",
-                    }}
-                  >
-                    {formatearMoneda(f.montoPago)}
-                  </td>
-                  <td style={styles.td}>
-                    {f.fechaTrabajo ? formatearFechaCorta(f.fechaTrabajo) : "—"}
-                  </td>
-                  <td style={styles.td}>{f.campoNombre}</td>
-                  <td
-                    style={{
-                      ...styles.tdDescripcion,
-                      ...(f.esPagoAcumulado
-                        ? { fontStyle: "italic", color: "#475569" }
-                        : {}),
-                    }}
-                  >
-                    {f.descripcionTexto}
-                  </td>
-                  <td
-                    style={{
-                      ...styles.td,
-                      textAlign: "right",
-                      fontWeight: f.montoTrabajo != null ? "700" : "400",
-                      color: f.montoTrabajo != null ? "#0f172a" : "#64748b",
-                    }}
-                  >
-                    {f.montoTrabajo != null
-                      ? formatearMoneda(f.montoTrabajo)
-                      : "—"}
-                  </td>
-                </tr>
-              ))
+              filasMes.map((f, idx) => {
+                const bgFila = idx % 2 === 0 ? "#ffffff" : "#f1f5f9";
+                return (
+                  <tr key={f.key} style={{ backgroundColor: bgFila }}>
+                    <td style={{ ...styles.td, fontWeight: "700" }}>
+                      {formatearFechaCorta(f.fechaPago)}
+                    </td>
+                    <td style={{ ...styles.td, fontWeight: "700" }}>
+                      {f.clienteNombre}
+                    </td>
+                    <td style={styles.td}>{f.tipoPago}</td>
+                    <td
+                      style={{
+                        ...styles.td,
+                        textAlign: "right",
+                        fontWeight: "800",
+                        color: "#14532d",
+                      }}
+                    >
+                      {formatearMoneda(f.montoPago)}
+                      {f.marca}
+                    </td>
+                    <td style={styles.td}>
+                      {f.fechaTrabajo
+                        ? formatearFechaCorta(f.fechaTrabajo)
+                        : "—"}
+                    </td>
+                    <td style={styles.td}>{f.campoNombre}</td>
+                    <td style={styles.tdDescripcion}>{f.descripcionTexto}</td>
+                    <td
+                      style={{
+                        ...styles.td,
+                        textAlign: "right",
+                        fontWeight: f.montoTrabajo != null ? "700" : "400",
+                        color: f.montoTrabajo != null ? "#0f172a" : "#64748b",
+                      }}
+                    >
+                      {f.montoTrabajo != null
+                        ? formatearMoneda(f.montoTrabajo)
+                        : "—"}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
 
           <tfoot>
             <tr style={styles.footerTotalRow}>
               <td colSpan={7} style={{ ...styles.td, textAlign: "right" }}>
-                Total de todos los pagos ({formatearNombreMes(mesSeleccionado)})
+                Total pagos ({formatearNombreMes(mesSeleccionado)})
               </td>
               <td
                 style={{
@@ -649,8 +726,31 @@ export default function Resumen() {
                 {formatearMoneda(totalPagosMes)}
               </td>
             </tr>
+            <tr style={styles.footerTrabajosRow}>
+              <td colSpan={7} style={{ ...styles.td, textAlign: "right" }}>
+                Total trabajos ({formatearNombreMes(mesSeleccionado)})
+              </td>
+              <td
+                style={{
+                  ...styles.td,
+                  textAlign: "right",
+                  fontSize: "0.94rem",
+                }}
+              >
+                {formatearMoneda(totalTrabajosMes)}
+              </td>
+            </tr>
           </tfoot>
         </table>
+      </div>
+
+      <div style={styles.referenciasBox}>
+        <div>
+          <strong>*</strong> Pago parcial del trabajo
+        </div>
+        <div>
+          <strong>**</strong> Pago parcial para completar el total del trabajo
+        </div>
       </div>
     </div>
   );

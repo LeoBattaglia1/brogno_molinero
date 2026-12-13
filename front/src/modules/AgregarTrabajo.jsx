@@ -337,21 +337,17 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
 
   const hoyMin = useMemo(() => hoyISO(), []);
 
-  // Datos del trabajo
   const [fecha, setFecha] = useState(() => hoyISO());
   const [descripcion, setDescripcion] = useState("");
   const [montoTrabajo, setMontoTrabajo] = useState("");
 
-  // Checkbox de cargar pago (habilitado por defecto)
   const [cargarPago, setCargarPago] = useState(false);
   const [pagosLista, setPagosLista] = useState(() => [
     crearPagoVacio(buscarIdEfectivo(TIPOS_PAGO_RESPALDO), hoyISO()),
   ]);
 
-  // Confirmación antes de guardar
   const [confirmacionGuardado, setConfirmacionGuardado] = useState(null);
 
-  // Modal nuevo cliente
   const [modalNuevoCliente, setModalNuevoCliente] = useState(false);
   const [nuevoCliente, setNuevoCliente] = useState({
     nombre: "",
@@ -364,12 +360,10 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
   });
   const [errorNuevoCliente, setErrorNuevoCliente] = useState("");
 
-  // Modal nuevos campos
   const [modalNuevosCampos, setModalNuevosCampos] = useState(false);
   const [nombresNuevosCampos, setNombresNuevosCampos] = useState([""]);
   const [errorNuevosCampos, setErrorNuevosCampos] = useState("");
 
-  // Modal nuevos molinos
   const [modalNuevosMolinos, setModalNuevosMolinos] = useState(false);
   const [listaNuevosMolinos, setListaNuevosMolinos] = useState([]);
   const [errorNuevosMolinos, setErrorNuevosMolinos] = useState("");
@@ -904,7 +898,6 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
     setPagosLista([crearPagoVacio(buscarIdEfectivo(tiposPago), fechaActual)]);
   };
 
-  // Validación previa completa antes de realizar cualquier POST
   const validarTodoAntesDeGuardar = () => {
     const fechaHoy = hoyISO();
     if (!clienteId) {
@@ -964,14 +957,20 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
     return "";
   };
 
+  // Crea primero el trabajo para obtener trabajo_id y envía cada POST /pagos con trabajo_id
   const ejecutarGuardadoConfirmado = async (payloadConfirmado) => {
     const { montoTotalNum, itemsTrabajo, pagosACargar, totalPagosConfirmado } =
       payloadConfirmado;
 
     setGuardando(true);
     try {
+      let trabajoIdCreado = null;
+
       for (const payloadTrabajo of itemsTrabajo) {
-        await api.post("/trabajos", payloadTrabajo);
+        const resTrabajo = await api.post("/trabajos", payloadTrabajo);
+        if (!trabajoIdCreado && resTrabajo?.data?.id) {
+          trabajoIdCreado = Number(resTrabajo.data.id);
+        }
       }
 
       if (cargarPago) {
@@ -981,6 +980,7 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
 
           const resPago = await api.post("/pagos", {
             cliente_id: Number(clienteId),
+            trabajo_id: trabajoIdCreado,
             tipo_pago_id: tipoNum,
             fecha,
             monto: montoLinea,
@@ -1331,7 +1331,7 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
             </div>
           </div>
 
-          {/* 5. Pagos (con checkbox habilitado por defecto) */}
+          {/* 5. Pagos */}
           <div style={styles.section}>
             <div
               style={{
@@ -1675,7 +1675,7 @@ export default function AgregarTrabajo({ onTrabajoGuardado }) {
                   }}
                 >
                   <div style={{ fontWeight: "800", marginBottom: "8px" }}>
-                    Pagos a registrar (
+                    Pagos a registrar en este trabajo (
                     {confirmacionGuardado.detallePagos.length})
                   </div>
 

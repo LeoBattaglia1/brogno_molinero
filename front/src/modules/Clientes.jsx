@@ -828,11 +828,11 @@ export default function Clientes() {
     return Number((totalTrabajosHistorico - totalPagosHistorico).toFixed(2));
   }, [clienteSeleccionado, trabajos, pagos]);
 
-  // Datos filtrados para tablas de trabajos y pagos
+  // Datos filtrados para tablas de trabajos y pagos (cada registro individual de trabajos)
   const datosDetalle = useMemo(() => {
     if (!clienteSeleccionado) {
       return {
-        trabajosAgrupados: [],
+        trabajosDetalle: [],
         pagosFiltrados: [],
         totalTrabajos: 0,
         totalPagos: 0,
@@ -841,7 +841,7 @@ export default function Clientes() {
 
     const clienteIdNum = Number(clienteSeleccionado.id);
 
-    const registrosTrabajo = trabajos
+    const trabajosDetalle = trabajos
       .filter(
         (t) =>
           Number(t.cliente_id) === clienteIdNum && cumpleFiltroTiempo(t.fecha),
@@ -851,51 +851,27 @@ export default function Clientes() {
         const fb = normalizarFechaISO(b.fecha);
         if (fa !== fb) return fb.localeCompare(fa);
         return Number(b.id) - Number(a.id);
-      });
+      })
+      .map((tr) => {
+        const campoObj = campos.find(
+          (c) => Number(c.id) === Number(tr.campo_id),
+        );
+        const molinoObj = molinos.find(
+          (m) => Number(m.id) === Number(tr.molino_id),
+        );
 
-    const gruposMap = new Map();
+        const campoNombre = tr.campo_nombre || campoObj?.nombre || "-";
+        const molinoNombre = tr.molino_nombre || molinoObj?.nombre || "";
+        const desc = (tr.descripcion || "").trim();
 
-    for (const tr of registrosTrabajo) {
-      const fIso = normalizarFechaISO(tr.fecha);
-      const campoObj = campos.find((c) => Number(c.id) === Number(tr.campo_id));
-      const molinoObj = molinos.find(
-        (m) => Number(m.id) === Number(tr.molino_id),
-      );
-
-      const campoNombre = tr.campo_nombre || campoObj?.nombre || "-";
-      const molinoNombre = tr.molino_nombre || molinoObj?.nombre || "";
-      const desc = (tr.descripcion || "").trim();
-      const claveGrupo = `${fIso}__${tr.campo_id ?? campoNombre}__${desc.toLowerCase()}`;
-
-      if (!gruposMap.has(claveGrupo)) {
-        gruposMap.set(claveGrupo, {
-          key: claveGrupo,
-          fecha: tr.fecha,
-          fechaIso: fIso,
+        return {
+          ...tr,
           campoNombre,
-          molinosSet: new Set(molinoNombre ? [molinoNombre] : []),
-          descripciones: desc ? [desc] : [],
+          molinoNombre,
+          descripcion: desc || "-",
           montoNum: Number(tr.monto || 0),
-        });
-      } else {
-        const actual = gruposMap.get(claveGrupo);
-        if (molinoNombre) actual.molinosSet.add(molinoNombre);
-        if (desc && !actual.descripciones.includes(desc)) {
-          actual.descripciones.push(desc);
-        }
-        actual.montoNum += Number(tr.monto || 0);
-      }
-    }
-
-    const trabajosAgrupados = Array.from(gruposMap.values()).map((g) => ({
-      key: g.key,
-      fecha: g.fecha,
-      campoNombre: g.campoNombre,
-      molinosTexto: Array.from(g.molinosSet).join(", "),
-      descripcion:
-        g.descripciones.length > 0 ? g.descripciones.join(" · ") : "-",
-      montoNum: g.montoNum,
-    }));
+        };
+      });
 
     const pagosFiltrados = pagos
       .filter((p) => {
@@ -1035,7 +1011,7 @@ export default function Clientes() {
         };
       });
 
-    const totalTrabajos = trabajosAgrupados.reduce(
+    const totalTrabajos = trabajosDetalle.reduce(
       (acc, tr) => acc + tr.montoNum,
       0,
     );
@@ -1045,7 +1021,7 @@ export default function Clientes() {
     );
 
     return {
-      trabajosAgrupados,
+      trabajosDetalle,
       pagosFiltrados,
       totalTrabajos,
       totalPagos,
@@ -2285,7 +2261,7 @@ export default function Clientes() {
                     color: "#1e3a8a",
                   }}
                 >
-                  Trabajos ({datosDetalle.trabajosAgrupados.length})
+                  Trabajos ({datosDetalle.trabajosDetalle.length})
                 </h4>
                 <div
                   style={{
@@ -2305,7 +2281,7 @@ export default function Clientes() {
                     <thead>
                       <tr>
                         <th style={styles.trabajosTh}>Fecha</th>
-                        <th style={styles.trabajosTh}>Campo / Molinos</th>
+                        <th style={styles.trabajosTh}>Campo / Molino</th>
                         <th style={styles.trabajosTh}>Descripción</th>
                         <th
                           style={{ ...styles.trabajosTh, textAlign: "right" }}
@@ -2315,7 +2291,7 @@ export default function Clientes() {
                       </tr>
                     </thead>
                     <tbody>
-                      {datosDetalle.trabajosAgrupados.length === 0 ? (
+                      {datosDetalle.trabajosDetalle.length === 0 ? (
                         <tr>
                           <td
                             colSpan={4}
@@ -2331,8 +2307,8 @@ export default function Clientes() {
                           </td>
                         </tr>
                       ) : (
-                        datosDetalle.trabajosAgrupados.map((tr) => (
-                          <tr key={tr.key}>
+                        datosDetalle.trabajosDetalle.map((tr) => (
+                          <tr key={tr.id}>
                             <td style={styles.detalleTd}>
                               {formatearFechaAR(tr.fecha)}
                             </td>
@@ -2340,7 +2316,7 @@ export default function Clientes() {
                               <div style={{ fontWeight: "700" }}>
                                 {tr.campoNombre}
                               </div>
-                              {tr.molinosTexto && (
+                              {tr.molinoNombre && (
                                 <div
                                   style={{
                                     fontSize: "0.78rem",
@@ -2348,7 +2324,7 @@ export default function Clientes() {
                                     marginTop: "2px",
                                   }}
                                 >
-                                  {tr.molinosTexto}
+                                  {tr.molinoNombre}
                                 </div>
                               )}
                             </td>

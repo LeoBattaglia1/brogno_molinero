@@ -26,9 +26,9 @@ const ESTADOS_CHEQUE = [
   {
     key: "endosado",
     label: "Endosados",
-    bg: "#ede9fe",
-    color: "#5b21b6",
-    border: "#c4b5fd",
+    bg: "#ecfdf5",
+    color: "#14532d",
+    border: "#a7f3d0",
   },
 ];
 
@@ -94,11 +94,16 @@ function buscarIdEfectivo(listaTipos) {
   return listaTipos[0] ? String(listaTipos[0].id) : "1";
 }
 
-function crearPagoVacio(tipoPagoPorDefecto = "1", fechaPorDefecto = hoyISO()) {
+function crearPagoVacio(
+  tipoPagoPorDefecto = "1",
+  fechaPorDefecto = hoyISO(),
+  montoPorDefecto = "",
+) {
   return {
     uid: `${Date.now()}-${Math.random()}`,
     tipo_pago_id: String(tipoPagoPorDefecto),
-    monto: "",
+    monto: montoPorDefecto !== "" ? String(montoPorDefecto) : "",
+    mostrarObservacion: false,
     observacion: "",
     cheque: {
       numero_cheque: "",
@@ -165,7 +170,7 @@ function obtenerInfoDiasCheque(cheque, pagoAsociado) {
 
   if (diasHastaCobro === 0) {
     return {
-      textoPrincipal: `¡Habilitado hoy para cobrar! (vence en ${diasHastaVencimiento} días)`,
+      textoPrincipal: `Habilitado hoy para cobrar (vence en ${diasHastaVencimiento} días)`,
       urgencia: "ok",
     };
   }
@@ -186,6 +191,46 @@ function obtenerInfoDiasCheque(cheque, pagoAsociado) {
 function estiloEstado(estado) {
   const key = String(estado || "pendiente").toLowerCase();
   return ESTADOS_CHEQUE.find((e) => e.key === key) || ESTADOS_CHEQUE[0];
+}
+
+function describirTrabajo(tr) {
+  const partes = [];
+  if (tr.descripcion && String(tr.descripcion).trim()) {
+    partes.push(String(tr.descripcion).trim());
+  }
+  if (tr.campo_nombre) {
+    partes.push(`Campo: ${tr.campo_nombre}`);
+  }
+  if (tr.molino_nombre) {
+    partes.push(`Molino: ${tr.molino_nombre}`);
+  }
+  if (partes.length === 0) {
+    partes.push(`Trabajo #${tr.id}`);
+  }
+  return partes.join(" · ");
+}
+
+function repartirMontoEntreTrabajos(montoTotal, trabajosPendientes) {
+  let restante = Math.max(0, Math.round(Number(montoTotal || 0)));
+  const asignaciones = [];
+
+  for (const tr of trabajosPendientes || []) {
+    if (restante <= 0) break;
+    const saldoTr = Math.max(0, Math.round(Number(tr.saldoTrabajo || 0)));
+    if (saldoTr <= 0) continue;
+
+    const asignado = Math.min(saldoTr, restante);
+    if (asignado > 0) {
+      asignaciones.push({
+        trabajoId: Number(tr.id),
+        trabajoTitulo: tr.tituloTrabajo || describirTrabajo(tr),
+        montoAsignado: asignado,
+      });
+      restante -= asignado;
+    }
+  }
+
+  return asignaciones;
 }
 
 const styles = {
@@ -226,9 +271,7 @@ const styles = {
     fontWeight: "800",
     color: "#0f172a",
   },
-  deudorItem: {
-    width: "100%",
-    textAlign: "left",
+  deudorRow: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
@@ -237,8 +280,26 @@ const styles = {
     borderRadius: "9px",
     border: "1px solid #e2e8f0",
     backgroundColor: "#f8fafc",
+  },
+  deudorClickArea: {
+    flex: 1,
+    minWidth: 0,
+    background: "none",
+    border: "none",
+    padding: 0,
+    textAlign: "left",
     cursor: "pointer",
-    transition: "all 0.16s ease",
+  },
+  btnVerDetalle: {
+    padding: "6px 10px",
+    backgroundColor: "#dcfce7",
+    color: "#166534",
+    border: "1px solid #86efac",
+    borderRadius: "7px",
+    cursor: "pointer",
+    fontWeight: "800",
+    fontSize: "0.75rem",
+    whiteSpace: "nowrap",
   },
   deudorResumenBox: {
     display: "flex",
@@ -247,8 +308,8 @@ const styles = {
     gap: "10px",
     padding: "10px 12px",
     borderRadius: "9px",
-    border: "1.5px solid #93c5fd",
-    backgroundColor: "#eff6ff",
+    border: "1.5px solid #86efac",
+    backgroundColor: "#f0fdf4",
   },
   btnVolverChico: {
     padding: "4px 9px",
@@ -260,6 +321,38 @@ const styles = {
     fontWeight: "700",
     fontSize: "0.76rem",
     whiteSpace: "nowrap",
+  },
+  modoSelectorBox: {
+    border: "1px solid #bbf7d0",
+    borderRadius: "10px",
+    padding: "14px",
+    backgroundColor: "#f0fdf4",
+    marginTop: "12px",
+  },
+  btnModoPrimario: {
+    flex: 1,
+    minWidth: "150px",
+    padding: "11px 14px",
+    background: "linear-gradient(135deg, #2e6f40 0%, #166534 100%)",
+    color: "#ffffff",
+    border: "none",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontSize: "0.88rem",
+    fontWeight: "800",
+    boxShadow: "0 4px 12px rgba(22, 101, 52, 0.22)",
+  },
+  btnModoSecundarioVerde: {
+    flex: 1,
+    minWidth: "150px",
+    padding: "11px 14px",
+    backgroundColor: "#ffffff",
+    color: "#166534",
+    border: "1.5px solid #22c55e",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontSize: "0.88rem",
+    fontWeight: "800",
   },
   section: {
     border: "1px solid #e2e8f0",
@@ -274,6 +367,7 @@ const styles = {
     alignItems: "center",
     gap: "8px",
     marginBottom: "10px",
+    flexWrap: "wrap",
   },
   sectionTitle: {
     margin: 0,
@@ -308,15 +402,26 @@ const styles = {
     boxSizing: "border-box",
     width: "100%",
   },
-  btnMiniColor: (bg) => ({
+  btnAgregarMetodo: {
     padding: "6px 10px",
-    backgroundColor: bg,
+    backgroundColor: "#15803d",
     color: "#ffffff",
     border: "none",
     borderRadius: "7px",
     cursor: "pointer",
     fontWeight: "700",
     fontSize: "0.78rem",
+    whiteSpace: "nowrap",
+  },
+  btnObsChico: (activa) => ({
+    padding: "4px 8px",
+    backgroundColor: activa ? "#dcfce7" : "#f0fdf4",
+    color: "#166534",
+    border: "1px solid #86efac",
+    borderRadius: "6px",
+    cursor: "pointer",
+    fontWeight: "700",
+    fontSize: "0.73rem",
     whiteSpace: "nowrap",
   }),
   btnQuitarPago: {
@@ -365,9 +470,9 @@ const styles = {
   btnEndosar: (ocupado) => ({
     padding: "5px 10px",
     borderRadius: "7px",
-    border: "1px solid #c4b5fd",
-    backgroundColor: "#ede9fe",
-    color: "#5b21b6",
+    border: "1px solid #86efac",
+    backgroundColor: "#dcfce7",
+    color: "#14532d",
     fontWeight: "800",
     fontSize: "0.75rem",
     cursor: ocupado ? "not-allowed" : "pointer",
@@ -402,7 +507,7 @@ const styles = {
     color: "#0f172a",
     padding: "22px 26px",
     borderRadius: "14px",
-    maxWidth: "520px",
+    maxWidth: "560px",
     width: "92vw",
     maxHeight: "90vh",
     overflowY: "auto",
@@ -425,21 +530,21 @@ const styles = {
     cursor: "pointer",
   },
   ficheroContenedor: {
-    background: "linear-gradient(180deg, #f1f5f9 0%, #e2e8f0 100%)",
-    border: "2px solid #cbd5e1",
+    background: "linear-gradient(180deg, #f0fdf4 0%, #dcfce7 100%)",
+    border: "2px solid #bbf7d0",
     borderRadius: "12px",
     padding: "14px",
-    boxShadow: "inset 0 2px 6px rgba(15, 23, 42, 0.08)",
+    boxShadow: "inset 0 2px 6px rgba(20, 83, 45, 0.08)",
   },
   chequeFicha: (activa, levantada) => ({
     position: "relative",
     width: "100%",
     textAlign: "left",
     backgroundColor: "#fffdf7",
-    borderTop: activa ? "2px solid #0f172a" : "1px solid #cbd5e1",
-    borderRight: activa ? "2px solid #0f172a" : "1px solid #cbd5e1",
-    borderBottom: activa ? "2px solid #0f172a" : "1px solid #cbd5e1",
-    borderLeft: activa ? "6px solid #1d4ed8" : "6px solid #64748b",
+    borderTop: activa ? "2px solid #14532d" : "1px solid #cbd5e1",
+    borderRight: activa ? "2px solid #14532d" : "1px solid #cbd5e1",
+    borderBottom: activa ? "2px solid #14532d" : "1px solid #cbd5e1",
+    borderLeft: activa ? "6px solid #15803d" : "6px solid #4ade80",
     borderRadius: "10px",
     padding: "10px 13px",
     cursor: "pointer",
@@ -448,7 +553,7 @@ const styles = {
       ? "translateY(-6px) translateX(4px) scale(1.015)"
       : "translateY(0) translateX(0) scale(1)",
     boxShadow: levantada
-      ? "0 14px 24px -6px rgba(15, 23, 42, 0.24)"
+      ? "0 14px 24px -6px rgba(20, 83, 45, 0.24)"
       : "0 3px 8px rgba(15, 23, 42, 0.08)",
     transition:
       "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.15s ease",
@@ -505,13 +610,17 @@ export default function PagosCheques({ onActualizado }) {
   const hoyMin = useMemo(() => hoyISO(), []);
 
   const [clienteDeudorId, setClienteDeudorId] = useState("");
+  const [modoCobro, setModoCobro] = useState(null);
+  const [trabajoSeleccionadoId, setTrabajoSeleccionadoId] = useState("");
   const [fechaPago, setFechaPago] = useState(() => hoyISO());
   const [pagosLista, setPagosLista] = useState(() => [
-    crearPagoVacio(buscarIdEfectivo(TIPOS_PAGO_RESPALDO), hoyISO()),
+    crearPagoVacio(buscarIdEfectivo(TIPOS_PAGO_RESPALDO), hoyISO(), ""),
   ]);
   const [errorPago, setErrorPago] = useState("");
   const [guardandoPago, setGuardandoPago] = useState(false);
   const [confirmacionPago, setConfirmacionPago] = useState(null);
+
+  const [detalleClienteId, setDetalleClienteId] = useState(null);
 
   const [filtroEstadoCheque, setFiltroEstadoCheque] = useState("pendiente");
   const [chequeSeleccionadoId, setChequeSeleccionadoId] = useState(null);
@@ -532,49 +641,6 @@ export default function PagosCheques({ onActualizado }) {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3600);
   }, []);
-
-  const cargarDatos = useCallback(async () => {
-    try {
-      const [resCli, resTra, resPag, resCheq, resTipos] = await Promise.all([
-        api.get("/clientes").catch(() => null),
-        api.get("/trabajos").catch(() => null),
-        api.get("/pagos").catch(() => null),
-        api.get("/cheques").catch(() => null),
-        api.get("/tipos_pago").catch(() => null),
-      ]);
-
-      if (Array.isArray(resCli?.data)) setClientes(resCli.data);
-      if (Array.isArray(resTra?.data)) setTrabajos(resTra.data);
-      if (Array.isArray(resPag?.data)) setPagos(resPag.data);
-      if (Array.isArray(resCheq?.data)) setCheques(resCheq.data);
-
-      if (resTipos?.data) {
-        const listaTipos = normalizarTiposPago(resTipos.data);
-        setTiposPago(listaTipos);
-
-        const idEfectivo = buscarIdEfectivo(listaTipos);
-        setPagosLista((prev) =>
-          prev.map((p, idx) => {
-            const existe = listaTipos.some(
-              (tp) => String(tp.id) === String(p.tipo_pago_id),
-            );
-            if (existe) return p;
-            return {
-              ...p,
-              tipo_pago_id: idx === 0 ? idEfectivo : String(listaTipos[0].id),
-            };
-          }),
-        );
-      }
-    } catch (err) {
-      console.error("Error cargando PagosCheques:", err);
-      mostrarAviso(
-        "Error de conexión",
-        "No se pudieron cargar los datos de pagos y cheques.",
-        "error",
-      );
-    }
-  }, [mostrarAviso]);
 
   useEffect(() => {
     let cancelado = false;
@@ -634,32 +700,87 @@ export default function PagosCheques({ onActualizado }) {
   const clientesConPendiente = useMemo(() => {
     if (clientes.length === 0) return [];
 
-    const totalTrabajosPorCliente = new Map();
-    for (const tr of trabajos) {
-      const cid = Number(tr.cliente_id);
-      const actual = totalTrabajosPorCliente.get(cid) || 0;
-      totalTrabajosPorCliente.set(cid, actual + Number(tr.monto || 0));
+    const pagosDirectosPorTrabajo = new Map();
+    const pagosSinTrabajoPorCliente = new Map();
+
+    for (const pg of pagos) {
+      const monto = Number(pg.monto || 0);
+      if (pg.trabajo_id != null && Number(pg.trabajo_id) > 0) {
+        const tid = Number(pg.trabajo_id);
+        pagosDirectosPorTrabajo.set(
+          tid,
+          (pagosDirectosPorTrabajo.get(tid) || 0) + monto,
+        );
+      } else {
+        const cid = Number(pg.cliente_id);
+        pagosSinTrabajoPorCliente.set(
+          cid,
+          (pagosSinTrabajoPorCliente.get(cid) || 0) + monto,
+        );
+      }
     }
 
-    const totalPagosPorCliente = new Map();
-    for (const pg of pagos) {
-      const cid = Number(pg.cliente_id);
-      const actual = totalPagosPorCliente.get(cid) || 0;
-      totalPagosPorCliente.set(cid, actual + Number(pg.monto || 0));
+    const trabajosPorCliente = new Map();
+    for (const tr of trabajos) {
+      const cid = Number(tr.cliente_id);
+      if (!trabajosPorCliente.has(cid)) trabajosPorCliente.set(cid, []);
+      trabajosPorCliente.get(cid).push(tr);
     }
 
     return clientes
       .map((cli) => {
         const cid = Number(cli.id);
-        const totalTra = Math.round(totalTrabajosPorCliente.get(cid) || 0);
-        const totalPag = Math.round(totalPagosPorCliente.get(cid) || 0);
-        const pendiente = totalTra - totalPag;
+        const listaTrabajosCli = trabajosPorCliente.get(cid) || [];
+
+        let restanteGeneral = Math.round(
+          pagosSinTrabajoPorCliente.get(cid) || 0,
+        );
+
+        const trabajosDetalle = listaTrabajosCli.map((tr) => {
+          const montoTrabajo = Math.round(Number(tr.monto || 0));
+          const pagadoDirecto = Math.round(
+            pagosDirectosPorTrabajo.get(Number(tr.id)) || 0,
+          );
+          const saldoAntesGeneral = Math.max(0, montoTrabajo - pagadoDirecto);
+
+          let aplicadoGeneral = 0;
+          if (restanteGeneral > 0 && saldoAntesGeneral > 0) {
+            aplicadoGeneral = Math.min(saldoAntesGeneral, restanteGeneral);
+            restanteGeneral -= aplicadoGeneral;
+          }
+
+          const pagadoTotalTrabajo = pagadoDirecto + aplicadoGeneral;
+          const saldoTrabajo = Math.max(0, montoTrabajo - pagadoTotalTrabajo);
+
+          return {
+            ...tr,
+            montoTrabajo,
+            pagadoTrabajo: pagadoTotalTrabajo,
+            saldoTrabajo,
+            tituloTrabajo: describirTrabajo(tr),
+          };
+        });
+
+        const trabajosPendientes = trabajosDetalle.filter(
+          (td) => td.saldoTrabajo > 0,
+        );
+        const totalTra = trabajosDetalle.reduce(
+          (acc, td) => acc + td.montoTrabajo,
+          0,
+        );
+        const totalPag = trabajosDetalle.reduce(
+          (acc, td) => acc + td.pagadoTrabajo,
+          0,
+        );
+        const pendiente = Math.max(0, totalTra - totalPag);
 
         return {
           ...cli,
           totalTrabajos: totalTra,
           totalPagado: totalPag,
           saldoPendiente: pendiente,
+          trabajosDetalle,
+          trabajosPendientes,
         };
       })
       .filter((c) => c.saldoPendiente > 0)
@@ -673,6 +794,49 @@ export default function PagosCheques({ onActualizado }) {
       ) || null,
     [clientesConPendiente, clienteDeudorId],
   );
+
+  const clienteDetalleModal = useMemo(
+    () =>
+      clientesConPendiente.find(
+        (c) => Number(c.id) === Number(detalleClienteId),
+      ) || null,
+    [clientesConPendiente, detalleClienteId],
+  );
+
+  const tieneUnSoloTrabajoPendiente =
+    (clienteDeudorSeleccionado?.trabajosPendientes?.length || 0) === 1;
+
+  const trabajoElegidoParcial = useMemo(() => {
+    if (!clienteDeudorSeleccionado) return null;
+    if (tieneUnSoloTrabajoPendiente) {
+      return clienteDeudorSeleccionado.trabajosPendientes[0];
+    }
+    return (
+      clienteDeudorSeleccionado.trabajosPendientes.find(
+        (t) => Number(t.id) === Number(trabajoSeleccionadoId),
+      ) || null
+    );
+  }, [
+    clienteDeudorSeleccionado,
+    tieneUnSoloTrabajoPendiente,
+    trabajoSeleccionadoId,
+  ]);
+
+  const topeMontoPermitido = useMemo(() => {
+    if (!clienteDeudorSeleccionado) return 0;
+    if (tieneUnSoloTrabajoPendiente && trabajoElegidoParcial) {
+      return trabajoElegidoParcial.saldoTrabajo;
+    }
+    if (modoCobro === "parcial") {
+      return trabajoElegidoParcial ? trabajoElegidoParcial.saldoTrabajo : 0;
+    }
+    return clienteDeudorSeleccionado.saldoPendiente;
+  }, [
+    clienteDeudorSeleccionado,
+    tieneUnSoloTrabajoPendiente,
+    trabajoElegidoParcial,
+    modoCobro,
+  ]);
 
   const esTipoCheque = useCallback(
     (tipoId) => {
@@ -692,22 +856,105 @@ export default function PagosCheques({ onActualizado }) {
     [pagosLista],
   );
 
+  const configurarClienteParaCobro = useCallback(
+    (cliObj) => {
+      if (!cliObj) return;
+      const idEfectivo = buscarIdEfectivo(tiposPago);
+      const fechaHoy = hoyISO();
+      setClienteDeudorId(String(cliObj.id));
+      setErrorPago("");
+      setFechaPago(fechaHoy);
+
+      if (cliObj.trabajosPendientes.length === 1) {
+        const unico = cliObj.trabajosPendientes[0];
+        setModoCobro("parcial");
+        setTrabajoSeleccionadoId(String(unico.id));
+        setPagosLista([
+          crearPagoVacio(idEfectivo, fechaHoy, unico.saldoTrabajo),
+        ]);
+      } else {
+        setModoCobro(null);
+        setTrabajoSeleccionadoId("");
+        setPagosLista([crearPagoVacio(idEfectivo, fechaHoy, "")]);
+      }
+    },
+    [tiposPago],
+  );
+
   const handleSeleccionarCliente = (cliId) => {
-    setClienteDeudorId(String(cliId));
-    setErrorPago("");
-    setFechaPago(hoyISO());
-    setPagosLista([crearPagoVacio(buscarIdEfectivo(tiposPago), hoyISO())]);
+    const cliObj = clientesConPendiente.find(
+      (c) => Number(c.id) === Number(cliId),
+    );
+    configurarClienteParaCobro(cliObj);
   };
 
   const handleVolverAListaClientes = () => {
     setClienteDeudorId("");
+    setModoCobro(null);
+    setTrabajoSeleccionadoId("");
     setErrorPago("");
-    setPagosLista([crearPagoVacio(buscarIdEfectivo(tiposPago), hoyISO())]);
+    setPagosLista([crearPagoVacio(buscarIdEfectivo(tiposPago), hoyISO(), "")]);
   };
 
-  const agregarLineaPago = () => {
+  const handleElegirCobrarTotal = () => {
+    if (!clienteDeudorSeleccionado) return;
     const idEfectivo = buscarIdEfectivo(tiposPago);
-    setPagosLista((prev) => [...prev, crearPagoVacio(idEfectivo, hoyISO())]);
+    setModoCobro("total");
+    setTrabajoSeleccionadoId("");
+    setErrorPago("");
+    setPagosLista([
+      crearPagoVacio(
+        idEfectivo,
+        fechaPago || hoyISO(),
+        clienteDeudorSeleccionado.saldoPendiente,
+      ),
+    ]);
+  };
+
+  const handleElegirCobrarUnaParte = () => {
+    if (!clienteDeudorSeleccionado) return;
+    const idEfectivo = buscarIdEfectivo(tiposPago);
+    const primerTrabajo = clienteDeudorSeleccionado.trabajosPendientes[0];
+    setModoCobro("parcial");
+    setTrabajoSeleccionadoId(primerTrabajo ? String(primerTrabajo.id) : "");
+    setErrorPago("");
+    setPagosLista([
+      crearPagoVacio(
+        idEfectivo,
+        fechaPago || hoyISO(),
+        primerTrabajo ? primerTrabajo.saldoTrabajo : "",
+      ),
+    ]);
+  };
+
+  const handleCambiarTrabajoParcial = (nuevoTrabajoId) => {
+    setTrabajoSeleccionadoId(String(nuevoTrabajoId));
+    setErrorPago("");
+    const trObj = clienteDeudorSeleccionado?.trabajosPendientes?.find(
+      (t) => Number(t.id) === Number(nuevoTrabajoId),
+    );
+    const idEfectivo = buscarIdEfectivo(tiposPago);
+    setPagosLista([
+      crearPagoVacio(
+        idEfectivo,
+        fechaPago || hoyISO(),
+        trObj ? trObj.saldoTrabajo : "",
+      ),
+    ]);
+  };
+
+  const agregarMetodoPago = () => {
+    if (modoCobro === "total") return;
+    const idEfectivo = buscarIdEfectivo(tiposPago);
+    const restante = Math.max(0, topeMontoPermitido - sumaPagos);
+    setPagosLista((prev) => [
+      ...prev,
+      crearPagoVacio(
+        idEfectivo,
+        fechaPago || hoyISO(),
+        restante > 0 ? restante : "",
+      ),
+    ]);
   };
 
   const quitarLineaPago = (uid) => {
@@ -745,23 +992,30 @@ export default function PagosCheques({ onActualizado }) {
     if (!clienteDeudorSeleccionado) {
       return "Seleccioná un cliente de la lista con saldo pendiente.";
     }
+    if (!tieneUnSoloTrabajoPendiente && !modoCobro) {
+      return "Elegí si vas a cobrar el total o una parte.";
+    }
+    if (modoCobro === "parcial" && !trabajoElegidoParcial) {
+      return "Seleccioná el trabajo a cobrar.";
+    }
     if (!fechaPago) {
       return "Indicá la fecha del pago.";
     }
     if (!Array.isArray(pagosLista) || pagosLista.length === 0) {
-      return "Agregá al menos una forma de pago.";
+      return "Agregá al menos un método de pago.";
     }
 
     for (let i = 0; i < pagosLista.length; i++) {
       const p = pagosLista[i];
       const tipoNum = Number(p.tipo_pago_id);
       if (!p.tipo_pago_id || Number.isNaN(tipoNum) || tipoNum <= 0) {
-        return `Seleccioná un tipo de pago válido en el pago #${i + 1}.`;
+        return `Seleccioná un método de pago válido en el pago #${i + 1}.`;
       }
-      const montoLinea = Number(p.monto || 0);
+      const montoLinea = Math.round(Number(p.monto || 0));
       if (Number.isNaN(montoLinea) || montoLinea <= 0) {
         return `Ingresá un monto mayor a 0 en el pago #${i + 1}.`;
       }
+
       if (esTipoCheque(p.tipo_pago_id)) {
         if (!p.cheque.numero_cheque.trim() || !p.cheque.banco.trim()) {
           return `Completá número de cheque y banco en el pago #${i + 1}.`;
@@ -779,6 +1033,12 @@ export default function PagosCheques({ onActualizado }) {
       }
     }
 
+    if (modoCobro === "parcial" && trabajoElegidoParcial) {
+      if (sumaPagos > trabajoElegidoParcial.saldoTrabajo) {
+        return `El monto (${formatearMoneda(sumaPagos)}) supera el saldo pendiente del trabajo (${formatearMoneda(trabajoElegidoParcial.saldoTrabajo)}).`;
+      }
+    }
+
     if (sumaPagos > clienteDeudorSeleccionado.saldoPendiente) {
       return `El pago (${formatearMoneda(sumaPagos)}) supera el saldo pendiente del cliente (${formatearMoneda(clienteDeudorSeleccionado.saldoPendiente)}).`;
     }
@@ -789,6 +1049,9 @@ export default function PagosCheques({ onActualizado }) {
   const ejecutarRegistroPagoConfirmado = async (datosConfirmados) => {
     const {
       clienteIdNum,
+      modoCobroValor,
+      trabajoIdNum,
+      trabajosPendientesBase,
       clienteNombre,
       fechaPagoValor,
       pagosACargar,
@@ -797,23 +1060,74 @@ export default function PagosCheques({ onActualizado }) {
 
     setGuardandoPago(true);
     try {
+      const saldosRestantesMap = new Map(
+        (trabajosPendientesBase || []).map((tr) => [
+          Number(tr.id),
+          Math.max(0, Math.round(Number(tr.saldoTrabajo || 0))),
+        ]),
+      );
+
       for (const p of pagosACargar) {
         const montoLinea = Math.round(Number(p.monto));
         const tipoNum = Number(p.tipo_pago_id);
+        const obsTexto = p.observacion.trim() || null;
 
-        const resPago = await api.post("/pagos", {
-          cliente_id: clienteIdNum,
-          tipo_pago_id: tipoNum,
-          fecha: fechaPagoValor,
-          monto: montoLinea,
-          observacion: p.observacion.trim() || null,
-        });
+        let asignacionesLinea = [];
 
-        const pagoIdCreado = resPago.data?.id;
+        if (modoCobroValor === "parcial" && trabajoIdNum != null) {
+          asignacionesLinea = [
+            {
+              trabajoId: Number(trabajoIdNum),
+              montoAsignado: montoLinea,
+            },
+          ];
+        } else {
+          let restanteLinea = montoLinea;
+          for (const tr of trabajosPendientesBase || []) {
+            if (restanteLinea <= 0) break;
+            const tid = Number(tr.id);
+            const saldoDisp = saldosRestantesMap.get(tid) || 0;
+            if (saldoDisp <= 0) continue;
+
+            const asignar = Math.min(saldoDisp, restanteLinea);
+            if (asignar > 0) {
+              asignacionesLinea.push({
+                trabajoId: tid,
+                montoAsignado: asignar,
+              });
+              saldosRestantesMap.set(tid, saldoDisp - asignar);
+              restanteLinea -= asignar;
+            }
+          }
+
+          if (restanteLinea > 0) {
+            asignacionesLinea.push({
+              trabajoId: null,
+              montoAsignado: restanteLinea,
+            });
+          }
+        }
+
+        let primerPagoIdCreado = null;
+
+        for (const asig of asignacionesLinea) {
+          const resPago = await api.post("/pagos", {
+            cliente_id: clienteIdNum,
+            trabajo_id: asig.trabajoId,
+            tipo_pago_id: tipoNum,
+            fecha: fechaPagoValor,
+            monto: asig.montoAsignado,
+            observacion: obsTexto,
+          });
+
+          if (!primerPagoIdCreado && resPago.data?.id) {
+            primerPagoIdCreado = resPago.data.id;
+          }
+        }
 
         if (esTipoCheque(p.tipo_pago_id)) {
           await api.post("/cheques", {
-            pago_id: pagoIdCreado || null,
+            pago_id: primerPagoIdCreado || null,
             cliente_id: clienteIdNum,
             numero_cheque: p.cheque.numero_cheque.trim(),
             banco: p.cheque.banco.trim(),
@@ -825,11 +1139,91 @@ export default function PagosCheques({ onActualizado }) {
         }
       }
 
-      setPagosLista([
-        crearPagoVacio(buscarIdEfectivo(tiposPago), fechaPagoValor),
+      const [resCli, resTra, resPag, resCheq] = await Promise.all([
+        api.get("/clientes").catch(() => null),
+        api.get("/trabajos").catch(() => null),
+        api.get("/pagos").catch(() => null),
+        api.get("/cheques").catch(() => null),
       ]);
-      setClienteDeudorId("");
-      await cargarDatos();
+
+      const listaCliActual = Array.isArray(resCli?.data)
+        ? resCli.data
+        : clientes;
+      const listaTraActual = Array.isArray(resTra?.data)
+        ? resTra.data
+        : trabajos;
+      const listaPagActual = Array.isArray(resPag?.data) ? resPag.data : pagos;
+
+      if (Array.isArray(resCli?.data)) setClientes(resCli.data);
+      if (Array.isArray(resTra?.data)) setTrabajos(resTra.data);
+      if (Array.isArray(resPag?.data)) setPagos(resPag.data);
+      if (Array.isArray(resCheq?.data)) setCheques(resCheq.data);
+
+      const pagosDirectos = new Map();
+      const pagosGenerales = new Map();
+      for (const pg of listaPagActual) {
+        const m = Number(pg.monto || 0);
+        if (pg.trabajo_id != null && Number(pg.trabajo_id) > 0) {
+          const tid = Number(pg.trabajo_id);
+          pagosDirectos.set(tid, (pagosDirectos.get(tid) || 0) + m);
+        } else {
+          const cid = Number(pg.cliente_id);
+          pagosGenerales.set(cid, (pagosGenerales.get(cid) || 0) + m);
+        }
+      }
+
+      const cliActualObj = listaCliActual.find(
+        (c) => Number(c.id) === Number(clienteIdNum),
+      );
+      const trabajosCliActual = listaTraActual.filter(
+        (t) => Number(t.cliente_id) === Number(clienteIdNum),
+      );
+
+      let restGen = Math.round(pagosGenerales.get(Number(clienteIdNum)) || 0);
+      const pendientesActuales = trabajosCliActual
+        .map((tr) => {
+          const montoTr = Math.round(Number(tr.monto || 0));
+          const pagDir = Math.round(pagosDirectos.get(Number(tr.id)) || 0);
+          const saldoAntes = Math.max(0, montoTr - pagDir);
+          let aplGen = 0;
+          if (restGen > 0 && saldoAntes > 0) {
+            aplGen = Math.min(saldoAntes, restGen);
+            restGen -= aplGen;
+          }
+          const saldoTr = Math.max(0, montoTr - (pagDir + aplGen));
+          return {
+            ...tr,
+            saldoTrabajo: saldoTr,
+            tituloTrabajo: describirTrabajo(tr),
+          };
+        })
+        .filter((td) => td.saldoTrabajo > 0);
+
+      const saldoRestanteReal = pendientesActuales.reduce(
+        (acc, td) => acc + td.saldoTrabajo,
+        0,
+      );
+
+      if (saldoRestanteReal > 0 && cliActualObj) {
+        const idEfectivo = buscarIdEfectivo(tiposPago);
+        setModoCobro("parcial");
+        const siguiente = pendientesActuales[0] || null;
+        setTrabajoSeleccionadoId(siguiente ? String(siguiente.id) : "");
+        setPagosLista([
+          crearPagoVacio(
+            idEfectivo,
+            fechaPagoValor,
+            siguiente ? siguiente.saldoTrabajo : "",
+          ),
+        ]);
+      } else {
+        setClienteDeudorId("");
+        setModoCobro(null);
+        setTrabajoSeleccionadoId("");
+        setPagosLista([
+          crearPagoVacio(buscarIdEfectivo(tiposPago), fechaPagoValor, ""),
+        ]);
+      }
 
       mostrarAviso(
         "Pago registrado",
@@ -880,8 +1274,39 @@ export default function PagosCheques({ onActualizado }) {
       };
     });
 
+    const trabajoIdAEnviar =
+      modoCobro === "parcial" && trabajoElegidoParcial
+        ? Number(trabajoElegidoParcial.id)
+        : null;
+
+    const repartoPrevio =
+      modoCobro === "parcial" && trabajoElegidoParcial
+        ? [
+            {
+              trabajoId: Number(trabajoElegidoParcial.id),
+              trabajoTitulo: `${formatearFechaCorta(trabajoElegidoParcial.fecha)} · ${trabajoElegidoParcial.tituloTrabajo}`,
+              montoAsignado: sumaPagos,
+            },
+          ]
+        : repartirMontoEntreTrabajos(
+            sumaPagos,
+            clienteDeudorSeleccionado.trabajosPendientes,
+          );
+
+    const trabajoEtiqueta =
+      modoCobro === "parcial" && trabajoElegidoParcial
+        ? `${formatearFechaCorta(trabajoElegidoParcial.fecha)} · ${trabajoElegidoParcial.tituloTrabajo}`
+        : repartoPrevio.length > 1
+          ? `Repartido entre ${repartoPrevio.length} trabajos pendientes`
+          : "Total pendiente del cliente";
+
     setConfirmacionPago({
       clienteIdNum: Number(clienteDeudorSeleccionado.id),
+      modoCobroValor: modoCobro,
+      trabajoIdNum: trabajoIdAEnviar,
+      trabajosPendientesBase: clienteDeudorSeleccionado.trabajosPendientes,
+      repartoPrevio,
+      trabajoEtiqueta,
       clienteNombre: clienteDeudorSeleccionado.nombre,
       saldoAnterior: clienteDeudorSeleccionado.saldoPendiente,
       saldoRestante: clienteDeudorSeleccionado.saldoPendiente - sumaPagos,
@@ -995,6 +1420,7 @@ export default function PagosCheques({ onActualizado }) {
 
           await api.put(`/pagos/${pagoRelacionado.id}`, {
             cliente_id: pagoRelacionado.cliente_id,
+            trabajo_id: pagoRelacionado.trabajo_id ?? null,
             tipo_pago_id: pagoRelacionado.tipo_pago_id,
             fecha: String(pagoRelacionado.fecha || "").slice(0, 10),
             monto: pagoRelacionado.monto,
@@ -1079,6 +1505,15 @@ export default function PagosCheques({ onActualizado }) {
     [chequesEnriquecidos, filtroEstadoCheque],
   );
 
+  const mostrarFormularioPago =
+    clienteDeudorSeleccionado &&
+    (tieneUnSoloTrabajoPendiente ||
+      modoCobro === "total" ||
+      modoCobro === "parcial");
+
+  const lineasVisibles =
+    modoCobro === "total" ? pagosLista.slice(0, 1) : pagosLista;
+
   return (
     <div style={styles.container}>
       {createPortal(
@@ -1103,7 +1538,6 @@ export default function PagosCheques({ onActualizado }) {
       )}
 
       <div style={styles.layoutGrid}>
-        {/* COLUMNA IZQUIERDA: Clientes con pagos pendientes + Registrar Pago al seleccionar */}
         <div style={styles.panel}>
           <div style={styles.panelHeader}>
             <h2 style={styles.panelTitle}>
@@ -1148,13 +1582,12 @@ export default function PagosCheques({ onActualizado }) {
                 }}
               >
                 {clientesConPendiente.map((cli) => (
-                  <button
-                    key={cli.id}
-                    type="button"
-                    onClick={() => handleSeleccionarCliente(cli.id)}
-                    style={styles.deudorItem}
-                  >
-                    <div>
+                  <div key={cli.id} style={styles.deudorRow}>
+                    <button
+                      type="button"
+                      onClick={() => handleSeleccionarCliente(cli.id)}
+                      style={styles.deudorClickArea}
+                    >
                       <div
                         style={{
                           fontWeight: "800",
@@ -1171,22 +1604,41 @@ export default function PagosCheques({ onActualizado }) {
                           marginTop: "2px",
                         }}
                       >
-                        Trabajos: {formatearMoneda(cli.totalTrabajos)} · Pagado:{" "}
-                        {formatearMoneda(cli.totalPagado)}
+                        Trabajos pendientes: {cli.trabajosPendientes.length} ·
+                        Pagado: {formatearMoneda(cli.totalPagado)}
                       </div>
-                    </div>
+                    </button>
 
                     <div
                       style={{
-                        fontWeight: "900",
-                        fontSize: "0.95rem",
-                        color: "#b91c1c",
-                        whiteSpace: "nowrap",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
                       }}
                     >
-                      {formatearMoneda(cli.saldoPendiente)}
+                      <span
+                        style={{
+                          fontWeight: "900",
+                          fontSize: "0.95rem",
+                          color: "#b91c1c",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {formatearMoneda(cli.saldoPendiente)}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDetalleClienteId(cli.id);
+                        }}
+                        style={styles.btnVerDetalle}
+                      >
+                        Ver detalle
+                      </button>
                     </div>
-                  </button>
+                  </div>
                 ))}
               </div>
             )
@@ -1206,12 +1658,12 @@ export default function PagosCheques({ onActualizado }) {
                   <div
                     style={{
                       fontSize: "0.78rem",
-                      color: "#475569",
+                      color: "#166534",
                       marginTop: "2px",
                     }}
                   >
-                    Trabajos:{" "}
-                    {formatearMoneda(clienteDeudorSeleccionado.totalTrabajos)} ·
+                    Trabajos pendientes:{" "}
+                    {clienteDeudorSeleccionado.trabajosPendientes.length} ·
                     Pagado:{" "}
                     {formatearMoneda(clienteDeudorSeleccionado.totalPagado)}
                   </div>
@@ -1222,7 +1674,7 @@ export default function PagosCheques({ onActualizado }) {
                     style={{
                       fontSize: "0.72rem",
                       fontWeight: "700",
-                      color: "#64748b",
+                      color: "#475569",
                     }}
                   >
                     Saldo pendiente
@@ -1239,252 +1691,382 @@ export default function PagosCheques({ onActualizado }) {
                 </div>
               </div>
 
-              <form onSubmit={handleRegistrarPago} style={styles.section}>
-                <div style={styles.colHeader}>
-                  <h3 style={styles.sectionTitle}>Registrar Pago</h3>
-
-                  <button
-                    type="button"
-                    onClick={agregarLineaPago}
-                    style={styles.btnMiniColor("#1d4ed8")}
+              {!tieneUnSoloTrabajoPendiente && !modoCobro && (
+                <div style={styles.modoSelectorBox}>
+                  <div
+                    style={{
+                      fontWeight: "800",
+                      fontSize: "0.9rem",
+                      color: "#14532d",
+                      marginBottom: "10px",
+                    }}
                   >
-                    + Agregar forma de pago
-                  </button>
+                    ¿Cómo querés registrar el cobro?
+                  </div>
+                  <div
+                    style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}
+                  >
+                    <button
+                      type="button"
+                      onClick={handleElegirCobrarTotal}
+                      style={styles.btnModoPrimario}
+                    >
+                      Cobrar el total
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleElegirCobrarUnaParte}
+                      style={styles.btnModoSecundarioVerde}
+                    >
+                      Cobrar un trabajo
+                    </button>
+                  </div>
                 </div>
+              )}
 
-                {errorPago && <div style={styles.alertaError}>{errorPago}</div>}
+              {mostrarFormularioPago && (
+                <form onSubmit={handleRegistrarPago} style={styles.section}>
+                  <div style={styles.colHeader}>
+                    <h3 style={styles.sectionTitle}>
+                      {tieneUnSoloTrabajoPendiente
+                        ? "Cobrar trabajo pendiente"
+                        : modoCobro === "total"
+                          ? "Cobrar el total"
+                          : "Cobrar una parte"}
+                    </h3>
 
-                <div style={{ marginBottom: "10px", maxWidth: "200px" }}>
-                  <label style={styles.label}>Fecha de Pago *</label>
-                  <input
-                    type="date"
-                    value={fechaPago}
-                    onChange={(e) => setFechaPago(e.target.value)}
-                    style={styles.input}
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "10px",
-                  }}
-                >
-                  {pagosLista.map((p, idx) => {
-                    const esCheque = esTipoCheque(p.tipo_pago_id);
-                    return (
-                      <div
-                        key={p.uid}
-                        style={{
-                          border: "1px solid #cbd5e1",
-                          borderRadius: "10px",
-                          padding: "11px",
-                          backgroundColor: "#ffffff",
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            marginBottom: "8px",
+                    <div
+                      style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}
+                    >
+                      {!tieneUnSoloTrabajoPendiente && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModoCobro(null);
+                            setTrabajoSeleccionadoId("");
+                            setErrorPago("");
                           }}
+                          style={styles.btnVolverChico}
                         >
-                          <span
-                            style={{
-                              fontSize: "0.8rem",
-                              fontWeight: "800",
-                              color: "#334155",
-                            }}
+                          Cambiar opción
+                        </button>
+                      )}
+
+                      {modoCobro !== "total" && (
+                        <button
+                          type="button"
+                          onClick={agregarMetodoPago}
+                          style={styles.btnAgregarMetodo}
+                        >
+                          + Agregar método de pago
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {errorPago && (
+                    <div style={styles.alertaError}>{errorPago}</div>
+                  )}
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        "repeat(auto-fit, minmax(170px, 1fr))",
+                      gap: "10px",
+                      marginBottom: "10px",
+                    }}
+                  >
+                    <div>
+                      <label style={styles.label}>Fecha de Pago *</label>
+                      <input
+                        type="date"
+                        value={fechaPago}
+                        onChange={(e) => setFechaPago(e.target.value)}
+                        style={styles.input}
+                      />
+                    </div>
+
+                    {!tieneUnSoloTrabajoPendiente &&
+                      modoCobro === "parcial" && (
+                        <div>
+                          <label style={styles.label}>
+                            Trabajo disponible a cobrar *
+                          </label>
+                          <select
+                            value={trabajoSeleccionadoId}
+                            onChange={(e) =>
+                              handleCambiarTrabajoParcial(e.target.value)
+                            }
+                            style={styles.select}
                           >
-                            Pago #{idx + 1}
-                          </span>
-
-                          {pagosLista.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => quitarLineaPago(p.uid)}
-                              style={styles.btnQuitarPago}
-                            >
-                              Quitar
-                            </button>
-                          )}
+                            {clienteDeudorSeleccionado.trabajosPendientes.map(
+                              (tr) => (
+                                <option key={tr.id} value={tr.id}>
+                                  {formatearFechaCorta(tr.fecha)} ·{" "}
+                                  {tr.tituloTrabajo} (Debe{" "}
+                                  {formatearMoneda(tr.saldoTrabajo)})
+                                </option>
+                              ),
+                            )}
+                          </select>
                         </div>
+                      )}
+                  </div>
 
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "10px",
+                    }}
+                  >
+                    {lineasVisibles.map((p, idx) => {
+                      const esCheque = esTipoCheque(p.tipo_pago_id);
+                      return (
                         <div
+                          key={p.uid}
                           style={{
-                            display: "grid",
-                            gridTemplateColumns:
-                              "repeat(auto-fit, minmax(150px, 1fr))",
-                            gap: "8px",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: "10px",
+                            padding: "11px",
+                            backgroundColor: "#ffffff",
                           }}
                         >
-                          <div>
-                            <label style={styles.label}>Tipo de Pago *</label>
-                            <select
-                              value={p.tipo_pago_id}
-                              onChange={(e) =>
-                                actualizarPago(p.uid, {
-                                  tipo_pago_id: e.target.value,
-                                })
-                              }
-                              style={styles.select}
-                            >
-                              {tiposPago.map((tp) => (
-                                <option key={tp.id} value={tp.id}>
-                                  {tp.nombre}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label style={styles.label}>Monto Pagado *</label>
-                            <input
-                              type="number"
-                              step="1"
-                              inputMode="numeric"
-                              placeholder="0"
-                              value={p.monto}
-                              onChange={(e) =>
-                                actualizarPago(p.uid, { monto: e.target.value })
-                              }
-                              style={styles.input}
-                            />
-                          </div>
-
-                          <div>
-                            <label style={styles.label}>Observación</label>
-                            <input
-                              type="text"
-                              placeholder="Opcional"
-                              value={p.observacion}
-                              onChange={(e) =>
-                                actualizarPago(p.uid, {
-                                  observacion: e.target.value,
-                                })
-                              }
-                              style={styles.input}
-                            />
-                          </div>
-                        </div>
-
-                        {esCheque && (
                           <div
                             style={{
-                              borderTop: "1px dashed #cbd5e1",
-                              paddingTop: "9px",
-                              marginTop: "9px",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "8px",
+                              marginBottom: "8px",
+                              flexWrap: "wrap",
                             }}
                           >
-                            <div
-                              style={{ ...styles.label, marginBottom: "6px" }}
-                            >
-                              Datos del Cheque ({formatearMoneda(p.monto)}) ·
-                              Estado inicial: Pendiente
-                            </div>
-                            <div
+                            <span
                               style={{
-                                display: "grid",
-                                gridTemplateColumns:
-                                  "repeat(auto-fit, minmax(145px, 1fr))",
-                                gap: "8px",
+                                fontSize: "0.8rem",
+                                fontWeight: "800",
+                                color: "#334155",
                               }}
                             >
-                              <div>
-                                <label style={styles.label}>
-                                  Número de Cheque *
-                                </label>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  placeholder="Ej: 12345678"
-                                  value={p.cheque.numero_cheque}
-                                  onChange={(e) =>
-                                    actualizarChequePago(p.uid, {
-                                      numero_cheque: e.target.value,
-                                    })
-                                  }
-                                  style={styles.input}
-                                />
-                              </div>
+                              {modoCobro === "total"
+                                ? "Método de pago"
+                                : `Método #${idx + 1}`}
+                            </span>
 
-                              <div>
-                                <label style={styles.label}>Banco *</label>
-                                <input
-                                  type="text"
-                                  placeholder="Ej: Banco Provincia"
-                                  value={p.cheque.banco}
-                                  onChange={(e) =>
-                                    actualizarChequePago(p.uid, {
-                                      banco: e.target.value,
-                                    })
-                                  }
-                                  style={styles.input}
-                                />
-                              </div>
+                            <div style={{ display: "flex", gap: "6px" }}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  actualizarPago(p.uid, {
+                                    mostrarObservacion: !p.mostrarObservacion,
+                                    observacion: p.mostrarObservacion
+                                      ? ""
+                                      : p.observacion,
+                                  })
+                                }
+                                style={styles.btnObsChico(p.mostrarObservacion)}
+                              >
+                                {p.mostrarObservacion
+                                  ? "Ocultar observación"
+                                  : "+ Agregar observación"}
+                              </button>
 
-                              <div>
-                                <label style={styles.label}>
-                                  Fecha de Cobro
-                                </label>
-                                <input
-                                  type="date"
-                                  min={hoyMin}
-                                  value={p.cheque.fecha_cobro}
-                                  onChange={(e) =>
-                                    actualizarChequePago(p.uid, {
-                                      fecha_cobro: e.target.value,
-                                    })
-                                  }
-                                  style={styles.input}
-                                />
-                              </div>
+                              {modoCobro !== "total" &&
+                                pagosLista.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => quitarLineaPago(p.uid)}
+                                    style={styles.btnQuitarPago}
+                                  >
+                                    Quitar
+                                  </button>
+                                )}
                             </div>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginTop: "12px",
-                    gap: "10px",
-                  }}
-                >
-                  <span
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns:
+                                "repeat(auto-fit, minmax(160px, 1fr))",
+                              gap: "8px",
+                            }}
+                          >
+                            <div>
+                              <label style={styles.label}>
+                                Método de Pago *
+                              </label>
+                              <select
+                                value={p.tipo_pago_id}
+                                onChange={(e) =>
+                                  actualizarPago(p.uid, {
+                                    tipo_pago_id: e.target.value,
+                                  })
+                                }
+                                style={styles.select}
+                              >
+                                {tiposPago.map((tp) => (
+                                  <option key={tp.id} value={tp.id}>
+                                    {tp.nombre}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label style={styles.label}>Monto Pagado *</label>
+                              <input
+                                type="number"
+                                step="1"
+                                inputMode="numeric"
+                                placeholder="0"
+                                value={p.monto}
+                                onChange={(e) =>
+                                  actualizarPago(p.uid, {
+                                    monto: e.target.value,
+                                  })
+                                }
+                                style={styles.input}
+                              />
+                            </div>
+                          </div>
+
+                          {p.mostrarObservacion && (
+                            <div style={{ marginTop: "8px" }}>
+                              <label style={styles.label}>
+                                Observación (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Escribí una observación..."
+                                value={p.observacion}
+                                onChange={(e) =>
+                                  actualizarPago(p.uid, {
+                                    observacion: e.target.value,
+                                  })
+                                }
+                                style={styles.input}
+                              />
+                            </div>
+                          )}
+
+                          {esCheque && (
+                            <div
+                              style={{
+                                borderTop: "1px dashed #bbf7d0",
+                                paddingTop: "9px",
+                                marginTop: "9px",
+                              }}
+                            >
+                              <div
+                                style={{ ...styles.label, marginBottom: "6px" }}
+                              >
+                                Datos del Cheque ({formatearMoneda(p.monto)}) ·
+                                Estado inicial: Pendiente
+                              </div>
+                              <div
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns:
+                                    "repeat(auto-fit, minmax(145px, 1fr))",
+                                  gap: "8px",
+                                }}
+                              >
+                                <div>
+                                  <label style={styles.label}>
+                                    Número de Cheque *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    placeholder="Ej: 12345678"
+                                    value={p.cheque.numero_cheque}
+                                    onChange={(e) =>
+                                      actualizarChequePago(p.uid, {
+                                        numero_cheque: e.target.value,
+                                      })
+                                    }
+                                    style={styles.input}
+                                  />
+                                </div>
+
+                                <div>
+                                  <label style={styles.label}>Banco *</label>
+                                  <input
+                                    type="text"
+                                    placeholder="Ej: Banco Provincia"
+                                    value={p.cheque.banco}
+                                    onChange={(e) =>
+                                      actualizarChequePago(p.uid, {
+                                        banco: e.target.value,
+                                      })
+                                    }
+                                    style={styles.input}
+                                  />
+                                </div>
+
+                                <div>
+                                  <label style={styles.label}>
+                                    Fecha de Cobro
+                                  </label>
+                                  <input
+                                    type="date"
+                                    min={hoyMin}
+                                    value={p.cheque.fecha_cobro}
+                                    onChange={(e) =>
+                                      actualizarChequePago(p.uid, {
+                                        fecha_cobro: e.target.value,
+                                      })
+                                    }
+                                    style={styles.input}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div
                     style={{
-                      fontSize: "0.86rem",
-                      fontWeight: "800",
-                      color: "#0f172a",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginTop: "12px",
+                      gap: "10px",
                     }}
                   >
-                    Total a pagar: {formatearMoneda(sumaPagos)}
-                  </span>
+                    <span
+                      style={{
+                        fontSize: "0.86rem",
+                        fontWeight: "800",
+                        color: "#0f172a",
+                      }}
+                    >
+                      Total a pagar: {formatearMoneda(sumaPagos)}
+                    </span>
 
-                  <button
-                    type="submit"
-                    disabled={guardandoPago}
-                    style={{
-                      ...styles.btnSuccess,
-                      opacity: guardandoPago ? 0.6 : 1,
-                    }}
-                  >
-                    {guardandoPago ? "Guardando..." : "Registrar Pago"}
-                  </button>
-                </div>
-              </form>
+                    <button
+                      type="submit"
+                      disabled={guardandoPago}
+                      style={{
+                        ...styles.btnSuccess,
+                        opacity: guardandoPago ? 0.6 : 1,
+                      }}
+                    >
+                      {guardandoPago ? "Guardando..." : "Registrar Pago"}
+                    </button>
+                  </div>
+                </form>
+              )}
             </>
           )}
         </div>
 
-        {/* COLUMNA DERECHA: Cheques */}
         <div style={styles.panel}>
           <div style={styles.panelHeader}>
             <h2 style={styles.panelTitle}>
@@ -1548,7 +2130,7 @@ export default function PagosCheques({ onActualizado }) {
                 style={{
                   textAlign: "center",
                   padding: "20px 10px",
-                  color: "#64748b",
+                  color: "#475569",
                   fontSize: "0.88rem",
                 }}
               >
@@ -1681,9 +2263,7 @@ export default function PagosCheques({ onActualizado }) {
                                 ? "#b91c1c"
                                 : diasInfo.urgencia === "warn"
                                   ? "#b45309"
-                                  : diasInfo.urgencia === "endosado"
-                                    ? "#5b21b6"
-                                    : "#1e40af",
+                                  : "#15803d",
                           }}
                         >
                           {diasInfo.textoPrincipal}
@@ -1720,7 +2300,151 @@ export default function PagosCheques({ onActualizado }) {
         </div>
       </div>
 
-      {/* Modal Endosar Cheque */}
+      {clienteDetalleModal &&
+        createPortal(
+          <div
+            style={styles.modalOverlay}
+            onClick={() => setDetalleClienteId(null)}
+          >
+            <div style={styles.modalCard} onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setDetalleClienteId(null)}
+                style={styles.btnCloseX}
+              >
+                ✕
+              </button>
+
+              <h3
+                style={{
+                  margin: "0 0 4px",
+                  fontSize: "1.14rem",
+                  fontWeight: "800",
+                }}
+              >
+                Detalle de Saldo · {clienteDetalleModal.nombre}
+              </h3>
+              <p
+                style={{
+                  margin: "0 0 14px",
+                  fontSize: "0.84rem",
+                  color: "#475569",
+                }}
+              >
+                Saldo pendiente total:{" "}
+                <strong style={{ color: "#b91c1c" }}>
+                  {formatearMoneda(clienteDetalleModal.saldoPendiente)}
+                </strong>
+              </p>
+
+              {clienteDetalleModal.trabajosPendientes.length === 0 ? (
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "9px",
+                    backgroundColor: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    fontSize: "0.86rem",
+                    color: "#475569",
+                  }}
+                >
+                  El saldo pendiente proviene de trabajos sin desglose
+                  individual.
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                  }}
+                >
+                  {clienteDetalleModal.trabajosPendientes.map((tr) => (
+                    <div
+                      key={tr.id}
+                      style={{
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "10px",
+                        padding: "11px 13px",
+                        backgroundColor: "#f8fafc",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "baseline",
+                          gap: "8px",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontWeight: "800",
+                            fontSize: "0.88rem",
+                            color: "#0f172a",
+                          }}
+                        >
+                          {formatearFechaCorta(tr.fecha)} · {tr.tituloTrabajo}
+                        </span>
+                        <span
+                          style={{
+                            fontWeight: "900",
+                            fontSize: "0.92rem",
+                            color: "#b91c1c",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Debe {formatearMoneda(tr.saldoTrabajo)}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: "0.78rem",
+                          color: "#475569",
+                          marginTop: "5px",
+                        }}
+                      >
+                        Monto trabajo: {formatearMoneda(tr.montoTrabajo)} ·
+                        Pagado: {formatearMoneda(tr.pagadoTrabajo)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "8px",
+                  marginTop: "16px",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setDetalleClienteId(null)}
+                  style={styles.btnSecondary}
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cliObj = clienteDetalleModal;
+                    setDetalleClienteId(null);
+                    configurarClienteParaCobro(cliObj);
+                  }}
+                  style={styles.btnSuccess}
+                >
+                  Registrar Pago
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
       {modalEndosoCheque &&
         createPortal(
           <div style={styles.modalOverlay}>
@@ -1817,7 +2541,6 @@ export default function PagosCheques({ onActualizado }) {
           document.body,
         )}
 
-      {/* Modal Confirmación antes de enviar POSTs de pago */}
       {confirmacionPago &&
         createPortal(
           <div style={styles.modalOverlay}>
@@ -1866,6 +2589,9 @@ export default function PagosCheques({ onActualizado }) {
                   <strong>Cliente:</strong> {confirmacionPago.clienteNombre}
                 </div>
                 <div>
+                  <strong>Alcance:</strong> {confirmacionPago.trabajoEtiqueta}
+                </div>
+                <div>
                   <strong>Fecha de pago:</strong>{" "}
                   {formatearFechaCorta(confirmacionPago.fechaPagoValor)}
                 </div>
@@ -1881,12 +2607,59 @@ export default function PagosCheques({ onActualizado }) {
                 </div>
               </div>
 
+              {confirmacionPago.repartoPrevio?.length > 1 && (
+                <div
+                  style={{
+                    border: "1px solid #bbf7d0",
+                    borderRadius: "10px",
+                    padding: "10px 12px",
+                    backgroundColor: "#f0fdf4",
+                    fontSize: "0.82rem",
+                    marginBottom: "12px",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontWeight: "800",
+                      color: "#14532d",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    Reparto entre trabajos pendientes (
+                    {confirmacionPago.repartoPrevio.length} registros):
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                    }}
+                  >
+                    {confirmacionPago.repartoPrevio.map((rep, rIdx) => (
+                      <div
+                        key={rIdx}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          color: "#0f172a",
+                        }}
+                      >
+                        <span>{rep.trabajoTitulo}</span>
+                        <strong>{formatearMoneda(rep.montoAsignado)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div
                 style={{
                   display: "flex",
-                  flexDirection: "column",
+                  justifyContent: "space-between",
                   gap: "8px",
                   marginBottom: "14px",
+                  flexDirection: "column",
                 }}
               >
                 {confirmacionPago.detallePagos.map((dp, i) => (
@@ -1908,7 +2681,7 @@ export default function PagosCheques({ onActualizado }) {
                       }}
                     >
                       <span>
-                        Pago #{i + 1} · {dp.tipoNombre}
+                        Método #{i + 1} · {dp.tipoNombre}
                       </span>
                       <span>{formatearMoneda(dp.monto)}</span>
                     </div>
@@ -1921,7 +2694,7 @@ export default function PagosCheques({ onActualizado }) {
                       <div
                         style={{
                           fontSize: "0.78rem",
-                          color: "#1e3a8a",
+                          color: "#14532d",
                           fontWeight: "600",
                           marginTop: "4px",
                         }}

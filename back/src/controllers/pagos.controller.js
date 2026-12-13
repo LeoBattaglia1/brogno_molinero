@@ -1,9 +1,23 @@
 const { pool } = require("../config/db");
 
+function normalizarTrabajoId(raw) {
+  if (raw === undefined || raw === null || raw === "") {
+    return { value: null, error: null };
+  }
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num <= 0) {
+    return { value: null, error: "El trabajo_id debe ser un entero positivo" };
+  }
+  return { value: num, error: null };
+}
+
 async function index(req, res, next) {
   try {
     const clienteId = req.query.cliente_id
       ? Number(req.query.cliente_id)
+      : null;
+    const trabajoId = req.query.trabajo_id
+      ? Number(req.query.trabajo_id)
       : null;
     const tipoPagoId = req.query.tipo_pago_id
       ? Number(req.query.tipo_pago_id)
@@ -11,6 +25,7 @@ async function index(req, res, next) {
 
     let sql = `
       SELECT p.id, p.cliente_id, cl.nombre AS cliente_nombre,
+             p.trabajo_id,
              p.tipo_pago_id, tp.nombre AS tipo_pago_nombre,
              p.fecha, p.monto, p.observacion, p.creado_en
       FROM pagos p
@@ -23,6 +38,10 @@ async function index(req, res, next) {
     if (clienteId && Number.isInteger(clienteId) && clienteId > 0) {
       sql += " AND p.cliente_id = ?";
       params.push(clienteId);
+    }
+    if (trabajoId && Number.isInteger(trabajoId) && trabajoId > 0) {
+      sql += " AND p.trabajo_id = ?";
+      params.push(trabajoId);
     }
     if (tipoPagoId && Number.isInteger(tipoPagoId) && tipoPagoId > 0) {
       sql += " AND p.tipo_pago_id = ?";
@@ -47,6 +66,7 @@ async function show(req, res, next) {
 
     const [rows] = await pool.query(
       `SELECT p.id, p.cliente_id, cl.nombre AS cliente_nombre,
+              p.trabajo_id,
               p.tipo_pago_id, tp.nombre AS tipo_pago_nombre,
               p.fecha, p.monto, p.observacion, p.creado_en
        FROM pagos p
@@ -68,13 +88,18 @@ async function show(req, res, next) {
 
 async function store(req, res, next) {
   try {
-    const { cliente_id, tipo_pago_id, fecha, monto, observacion } = req.body;
+    const { cliente_id, trabajo_id, tipo_pago_id, fecha, monto, observacion } =
+      req.body;
     const clienteIdNum = Number(cliente_id);
     const tipoPagoIdNum = Number(tipo_pago_id);
     const montoNum = Number(monto);
+    const trabajoParsed = normalizarTrabajoId(trabajo_id);
 
     if (!Number.isInteger(clienteIdNum) || clienteIdNum <= 0) {
       return res.status(400).json({ error: "El cliente_id es obligatorio" });
+    }
+    if (trabajoParsed.error) {
+      return res.status(400).json({ error: trabajoParsed.error });
     }
     if (!Number.isInteger(tipoPagoIdNum) || tipoPagoIdNum <= 0) {
       return res.status(400).json({ error: "El tipo_pago_id es obligatorio" });
@@ -94,10 +119,11 @@ async function store(req, res, next) {
     }
 
     const [result] = await pool.query(
-      `INSERT INTO pagos (cliente_id, tipo_pago_id, fecha, monto, observacion)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO pagos (cliente_id, trabajo_id, tipo_pago_id, fecha, monto, observacion)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
         clienteIdNum,
+        trabajoParsed.value,
         tipoPagoIdNum,
         String(fecha).trim(),
         montoNum,
@@ -106,7 +132,7 @@ async function store(req, res, next) {
     );
 
     const [rows] = await pool.query(
-      `SELECT id, cliente_id, tipo_pago_id, fecha, monto, observacion, creado_en
+      `SELECT id, cliente_id, trabajo_id, tipo_pago_id, fecha, monto, observacion, creado_en
        FROM pagos WHERE id = ?`,
       [result.insertId],
     );
@@ -114,9 +140,9 @@ async function store(req, res, next) {
     res.status(201).json(rows[0]);
   } catch (error) {
     if (error.code === "ER_NO_REFERENCED_ROW_2") {
-      return res
-        .status(400)
-        .json({ error: "El cliente o tipo de pago indicado no existe" });
+      return res.status(400).json({
+        error: "El cliente, trabajo o tipo de pago indicado no existe",
+      });
     }
     next(error);
   }
@@ -125,7 +151,8 @@ async function store(req, res, next) {
 async function update(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const { cliente_id, tipo_pago_id, fecha, monto, observacion } = req.body;
+    const { cliente_id, trabajo_id, tipo_pago_id, fecha, monto, observacion } =
+      req.body;
 
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: "ID de pago inválido" });
@@ -134,9 +161,13 @@ async function update(req, res, next) {
     const clienteIdNum = Number(cliente_id);
     const tipoPagoIdNum = Number(tipo_pago_id);
     const montoNum = Number(monto);
+    const trabajoParsed = normalizarTrabajoId(trabajo_id);
 
     if (!Number.isInteger(clienteIdNum) || clienteIdNum <= 0) {
       return res.status(400).json({ error: "El cliente_id es obligatorio" });
+    }
+    if (trabajoParsed.error) {
+      return res.status(400).json({ error: trabajoParsed.error });
     }
     if (!Number.isInteger(tipoPagoIdNum) || tipoPagoIdNum <= 0) {
       return res.status(400).json({ error: "El tipo_pago_id es obligatorio" });
@@ -157,10 +188,11 @@ async function update(req, res, next) {
 
     const [result] = await pool.query(
       `UPDATE pagos
-       SET cliente_id = ?, tipo_pago_id = ?, fecha = ?, monto = ?, observacion = ?
+       SET cliente_id = ?, trabajo_id = ?, tipo_pago_id = ?, fecha = ?, monto = ?, observacion = ?
        WHERE id = ?`,
       [
         clienteIdNum,
+        trabajoParsed.value,
         tipoPagoIdNum,
         String(fecha).trim(),
         montoNum,
@@ -174,7 +206,7 @@ async function update(req, res, next) {
     }
 
     const [rows] = await pool.query(
-      `SELECT id, cliente_id, tipo_pago_id, fecha, monto, observacion, creado_en
+      `SELECT id, cliente_id, trabajo_id, tipo_pago_id, fecha, monto, observacion, creado_en
        FROM pagos WHERE id = ?`,
       [id],
     );
@@ -182,9 +214,9 @@ async function update(req, res, next) {
     res.json(rows[0]);
   } catch (error) {
     if (error.code === "ER_NO_REFERENCED_ROW_2") {
-      return res
-        .status(400)
-        .json({ error: "El cliente o tipo de pago indicado no existe" });
+      return res.status(400).json({
+        error: "El cliente, trabajo o tipo de pago indicado no existe",
+      });
     }
     next(error);
   }
