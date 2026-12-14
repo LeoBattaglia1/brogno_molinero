@@ -415,7 +415,14 @@ export default function App() {
           <div className="reloj-fecha">{fechaFormateada}</div>
         </div>
 
-        <nav style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+        <nav
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "5px",
+            flex: 1,
+          }}
+        >
           {SECCIONES.map((sec) => {
             const activa = seccionActiva === sec.id;
             return (
@@ -429,22 +436,24 @@ export default function App() {
             );
           })}
 
-          <hr
-            style={{
-              width: "100%",
-              border: "none",
-              borderTop: "1px solid rgba(148, 163, 184, 0.35)",
-              margin: "10px 0",
-            }}
-          />
-
           <div
             style={{
+              marginTop: "auto",
+              paddingTop: "10px",
               display: "flex",
               flexDirection: "column",
               gap: "6px",
             }}
           >
+            <hr
+              style={{
+                width: "100%",
+                border: "none",
+                borderTop: "1px solid rgba(148, 163, 184, 0.35)",
+                margin: "0 0 6px 0",
+              }}
+            />
+
             <button
               type="button"
               disabled={guardandoRespaldo}
@@ -635,13 +644,17 @@ export default function App() {
         {seccionActiva !== "inicio" && ModuloActual && (
           <div
             style={{
-              maxWidth: "1100px",
-              minHeight: "560px",
+              width: "100%",
+              flex: 1,
+              minHeight: "calc(100vh - 40px)",
+              display: "flex",
+              flexDirection: "column",
               background: "rgba(18, 16, 26, 0.72)",
               backdropFilter: "blur(8px)",
               padding: "22px",
               borderRadius: "14px",
               border: "1px solid rgba(255, 255, 255, 0.16)",
+              boxSizing: "border-box",
             }}
           >
             <ModuloActual onActualizado={cargarDatosAlertas} />

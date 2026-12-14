@@ -114,10 +114,11 @@
 
 .main-content {
   position: relative;
-
+  display: flex;
+  flex-direction: column;
   width: 100%;
   min-height: 100vh;
-  padding: 16px 20px 40px;
+  padding: 16px 20px 24px;
   box-sizing: border-box;
   z-index: 1;
 }
