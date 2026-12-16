@@ -321,6 +321,7 @@ export default function Resumen() {
 
     const trabajosPorId = new Map(trabajos.map((tr) => [Number(tr.id), tr]));
 
+    // Orden cronológico general para calcular bien * y ** de pagos parciales
     const todosPagosOrdenados = [...pagos].sort((a, b) => {
       const fa = parseFechaLocal(a.fecha)?.getTime() || 0;
       const fb = parseFechaLocal(b.fecha)?.getTime() || 0;
@@ -329,12 +330,12 @@ export default function Resumen() {
 
     const usadoPorTrabajo = new Map();
 
-    const pagosConTrabajo = todosPagosOrdenados.map((pg) => {
+    const pagosConMarcas = todosPagosOrdenados.map((pg) => {
       const trabajoAsociado =
         pg.trabajo_id != null ? trabajosPorId.get(Number(pg.trabajo_id)) : null;
 
       const montoPago = Number(pg.monto || 0);
-      const montoTrabajo = trabajoAsociado
+      const montoTrabajoTotal = trabajoAsociado
         ? Number(trabajoAsociado.monto || 0)
         : null;
 
@@ -348,32 +349,34 @@ export default function Resumen() {
       }
 
       const esParcial =
-        montoTrabajo != null &&
-        montoTrabajo > 0 &&
+        montoTrabajoTotal != null &&
+        montoTrabajoTotal > 0 &&
         montoPago > 0 &&
-        montoPago < montoTrabajo;
+        montoPago < montoTrabajoTotal;
 
       const completaTrabajo =
-        montoTrabajo != null &&
-        montoTrabajo > 0 &&
+        montoTrabajoTotal != null &&
+        montoTrabajoTotal > 0 &&
         acumuladoPrevio > 0 &&
-        acumuladoPrevio < montoTrabajo &&
-        nuevoAcumulado >= montoTrabajo;
+        acumuladoPrevio < montoTrabajoTotal &&
+        nuevoAcumulado >= montoTrabajoTotal;
 
       const marca = completaTrabajo ? "**" : esParcial ? "*" : "";
 
       return {
         raw: pg,
         trabajoAsociado,
+        tid,
         montoPago,
-        montoTrabajo,
+        montoTrabajoTotal,
         esParcial,
         completaTrabajo,
         marca,
       };
     });
 
-    return pagosConTrabajo
+    // Filtrar por mes y ordenar primero por cliente y luego por fecha de pago
+    const filasOrdenadas = pagosConMarcas
       .filter((item) => obtenerClaveMes(item.raw.fecha) === mesSeleccionado)
       .map((item) => {
         const pg = item.raw;
@@ -392,20 +395,55 @@ export default function Resumen() {
 
         return {
           key: `pg-${pg.id}`,
+          pgId: Number(pg.id || 0),
+          tid: item.tid,
           fechaPago: pg.fecha,
           clienteNombre,
           clienteCuit,
           tipoPago: tipoPagoNombre,
           montoPago: item.montoPago,
+          montoTrabajoTotal: item.montoTrabajoTotal,
           marca: item.marca,
           esParcial: item.esParcial,
           completaTrabajo: item.completaTrabajo,
           fechaTrabajo: tr ? tr.fecha : null,
           campoNombre: tr ? tr.campo_nombre || "—" : "—",
           descripcionTexto: tr ? tr.descripcion || "—" : pg.observacion || "—",
-          montoTrabajo: item.montoTrabajo,
         };
+      })
+      .sort((a, b) => {
+        const cmpCliente = a.clienteNombre.localeCompare(
+          b.clienteNombre,
+          "es",
+          {
+            sensitivity: "base",
+          },
+        );
+        if (cmpCliente !== 0) return cmpCliente;
+
+        const fa = parseFechaLocal(a.fechaPago)?.getTime() || 0;
+        const fb = parseFechaLocal(b.fechaPago)?.getTime() || 0;
+        return fa - fb || a.pgId - b.pgId;
       });
+
+    // Mostrar monto del trabajo solo en la primera aparición del trabajo en el orden actual
+    const trabajosMostrados = new Set();
+
+    return filasOrdenadas.map((f) => {
+      const esPrimeraAparicion =
+        f.tid != null && f.montoTrabajoTotal != null
+          ? !trabajosMostrados.has(f.tid)
+          : false;
+
+      if (f.tid != null && esPrimeraAparicion) {
+        trabajosMostrados.add(f.tid);
+      }
+
+      return {
+        ...f,
+        montoTrabajo: esPrimeraAparicion ? f.montoTrabajoTotal : null,
+      };
+    });
   }, [trabajos, pagos, clientes, tiposPago, mesSeleccionado]);
 
   const totalPagosMes = useMemo(
